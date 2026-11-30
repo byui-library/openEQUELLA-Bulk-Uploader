@@ -4,20 +4,9 @@ import { loadConfig, createAuthProvider } from '../core/config.js';
 import { OeqClient } from '../core/client.js';
 import { assertNotGuest } from '../core/identity.js';
 import { ValidationError } from '../core/errors.js';
-import { sameSite } from '../core/instanceUrl.js';
-import { loadManifest } from '../core/state.js';
 import { loadProfile } from '../core/extract/profile.js';
-import { readBatchRecordsFor } from '../core/seriesIndex/batchRecord.js';
-import { resolveIndexSchema } from '../core/seriesIndex/build.js';
-import {
-  findIndexTarget,
-  planPublish,
-  publishDrafts,
-  targetsFromManifest,
-  targetsFromRecord,
-  type PublishTarget,
-} from '../core/publishDrafts.js';
-import { nothingToPublish, publishQuestion, publishReport } from '../core/publishWords.js';
+import { planBatch, publishDrafts, readPublishBatch } from '../core/publishDrafts.js';
+import { DECLINED, publishQuestion, publishReport } from '../core/publishWords.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -71,57 +60,27 @@ export async function publishAction(o: PublishCliOptions, env: Env = process.env
   const cfg = loadConfig(env);
 
   // Before signing in: a batch of another site is refused without a request.
-  let targets: PublishTarget[];
-  let collectionUuid: string;
-  if (flags.records !== null) {
-    const record = await readBatchRecordsFor(flags.records, cfg.baseUrl);
-    targets = targetsFromRecord(record);
-    collectionUuid = record.collectionUuid;
-  } else {
-    const manifest = await loadManifest(flags.manifest!);
-    if (!sameSite(manifest.baseUrl, cfg.baseUrl)) {
-      throw new ValidationError(
-        `The job file was made on a different site (${manifest.baseUrl}) from the one in use here (${cfg.baseUrl}). ` +
-          'Refusing: its items are not on this site.',
-      );
-    }
-    targets = targetsFromManifest(manifest);
-    collectionUuid = manifest.collectionUuid;
-  }
-
+  const batch = await readPublishBatch(flags.records !== null ? { records: flags.records } : { manifest: flags.manifest! }, {
+    baseUrl: cfg.baseUrl,
+    configuredCollectionUuid: cfg.collectionUuid,
+    configuredSchemaUuid: cfg.schemaUuid,
+  });
   const client = new OeqClient(cfg.baseUrl, createAuthProvider(cfg, env));
-  assertNotGuest(await client.currentUser(), 'Run `oeq-upload login` first.');
+  assertNotGuest(await client.currentUser(), "Run `oeq-upload login` first.");
 
-  let indexUuid: string | null = null;
-  if (o.template !== undefined) {
-    const profile = await loadProfile(o.template);
-    // OEQ_SCHEMA_UUID describes the CONFIGURED collection; it is never lent to another one.
-    const fallback = collectionUuid === cfg.collectionUuid ? cfg.schemaUuid : '';
-    const schema = await resolveIndexSchema(client, collectionUuid, fallback);
-    const index = await findIndexTarget(client, collectionUuid, profile, schema);
-    if (index !== null && !targets.some((t) => t.uuid === index.uuid)) {
-      targets = [...targets, index];
-      indexUuid = index.uuid;
+  const template = o.template !== undefined ? await loadProfile(o.template) : undefined;
+  const plan = await planBatch(client, batch, template);
+
+  let outcome = null;
+  if (plan.drafts.length > 0) {
+    const agreed = o.yes === true ? true : await (deps.confirm ?? askOnTerminal)(publishQuestion(cfg.baseUrl, plan));
+    if (!agreed) {
+      console.log(DECLINED);
+      return 0;
     }
+    outcome = await publishDrafts(client, plan.drafts);
   }
-
-  const plan = await planPublish(client, targets);
-  // Named in the question only when it is itself a draft about to be published.
-  const includesIndex = plan.drafts.some((t) => t.uuid === indexUuid);
-  if (plan.drafts.length === 0) {
-    const nothing = nothingToPublish(plan);
-    (nothing.failed ? console.error : console.log)(nothing.line);
-    return nothing.failed ? 1 : 0;
-  }
-
-  const question = publishQuestion({ site: cfg.baseUrl, ...plan, indexItem: includesIndex });
-  const agreed = o.yes === true ? true : await (deps.confirm ?? askOnTerminal)(question);
-  if (!agreed) {
-    console.log('Nothing was published.');
-    return 0;
-  }
-
-  const { lines, failed } = publishReport(await publishDrafts(client, plan.drafts), plan.unreadable);
-  for (const line of lines) (/^Not (published|checked)/.test(line) ? console.error : console.log)(line);
-  return failed ? 1 : 0;
+  const report = publishReport(plan, outcome);
+  for (const line of report.lines) (line.failure ? console.error : console.log)(line.text);
+  return report.failed ? 1 : 0;
 }

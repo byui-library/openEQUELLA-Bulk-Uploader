@@ -5,28 +5,17 @@ import { CHANNELS, type OeqApi, type PublishPreview, type PublishRunResult } fro
 import type { OeqClient } from '../core/client.js';
 import { assertNotGuest } from '../core/identity.js';
 import { ValidationError } from '../core/errors.js';
-import { sameSite } from '../core/instanceUrl.js';
-import { loadManifest } from '../core/state.js';
 import { loadTemplate } from '../core/extract/templates.js';
-import { readBatchRecordsFor } from '../core/seriesIndex/batchRecord.js';
-import { resolveIndexSchema } from '../core/seriesIndex/build.js';
-import {
-  findIndexTarget,
-  planPublish,
-  publishDrafts,
-  targetsFromManifest,
-  targetsFromRecord,
-  type PublishPlan,
-  type PublishTarget,
-} from '../core/publishDrafts.js';
-import { nothingToPublish, publishQuestion, publishReport } from '../core/publishWords.js';
+import { planBatch, publishDrafts, readPublishBatch, type PublishPlan } from '../core/publishDrafts.js';
+import { publishQuestion, publishReport } from '../core/publishWords.js';
 
 /**
- * Publishing a batch's drafts, main-process side. Like the index build, the
- * PLAN STAYS HERE, held by id: the run submits exactly the drafts the operator
- * was asked about, never a fresh reading of a file that may have changed.
- * The session is NOT held -- the run connects afresh and checks it is not the
- * guest, because an expired session is answered as the guest, never a 401.
+ * Publishing a batch's drafts, main-process side -- the same core flow as the
+ * CLI (`readPublishBatch`, `planBatch`, `publishDrafts`). Like the index
+ * build, the PLAN STAYS HERE, held by id: the run submits exactly the drafts
+ * the operator was asked about. The session is NOT held -- the run connects
+ * afresh and checks it is not the guest, because an expired session is
+ * answered as the guest, never a 401.
  */
 
 export interface PublishConnection {
@@ -43,6 +32,11 @@ export interface PublishHandlerDeps {
   newId?: () => string;
 }
 
+const texts = (r: ReturnType<typeof publishReport>): PublishRunResult => ({
+  lines: r.lines.map((l) => l.text),
+  failed: r.failed,
+});
+
 export function createPublishHandlers(deps: PublishHandlerDeps) {
   const newId = deps.newId ?? randomUUID;
   let held: { id: string; instanceId: string; plan: PublishPlan } | null = null;
@@ -53,49 +47,22 @@ export function createPublishHandlers(deps: PublishHandlerDeps) {
       // Connecting builds a client and asks nothing; the batch is read and its
       // site checked against this connection's address BEFORE any request.
       const connection = await deps.connect(args.instanceId);
-      let targets: PublishTarget[];
-      let collectionUuid: string;
-      if ('recordPaths' in args.source) {
-        const record = await readBatchRecordsFor(args.source.recordPaths, connection.baseUrl);
-        targets = targetsFromRecord(record);
-        collectionUuid = record.collectionUuid;
-      } else {
-        const manifest = await loadManifest(args.source.manifestPath);
-        if (!sameSite(manifest.baseUrl, connection.baseUrl)) {
-          throw new ValidationError(
-            `That batch was uploaded to a different site (${manifest.baseUrl}), not this one (${connection.baseUrl}).`,
-          );
-        }
-        targets = targetsFromManifest(manifest);
-        collectionUuid = manifest.collectionUuid;
-      }
+      const batch = await readPublishBatch(
+        'recordPaths' in args.source ? { records: args.source.recordPaths } : { manifest: args.source.manifestPath },
+        {
+          baseUrl: connection.baseUrl,
+          configuredCollectionUuid: connection.setupCollectionUuid,
+          configuredSchemaUuid: connection.fallbackSchemaUuid,
+        },
+      );
       const { client } = connection;
       assertNotGuest(await client.currentUser(), 'Sign in to this site again, then publish.');
-
-      let indexUuid: string | null = null;
-      if (args.templateId !== undefined) {
-        const profile = await loadTemplate(args.templateId, deps.templatesDir);
-        const fallback = collectionUuid === connection.setupCollectionUuid ? connection.fallbackSchemaUuid : '';
-        const schema = await resolveIndexSchema(client, collectionUuid, fallback);
-        const index = await findIndexTarget(client, collectionUuid, profile, schema);
-        if (index !== null && !targets.some((t) => t.uuid === index.uuid)) {
-          targets = [...targets, index];
-          indexUuid = index.uuid;
-        }
-      }
-
-      const plan = await planPublish(client, targets);
+      const template = args.templateId !== undefined ? await loadTemplate(args.templateId, deps.templatesDir) : undefined;
+      const plan = await planBatch(client, batch, template);
+      if (plan.drafts.length === 0) return { kind: 'nothing', ...texts(publishReport(plan, null)) };
       const id = newId();
       held = { id, instanceId: args.instanceId, plan };
-      const includesIndex = plan.drafts.some((t) => t.uuid === indexUuid);
-      const none = plan.drafts.length === 0;
-      return {
-        publishId: id,
-        drafts: plan.drafts.length,
-        includesIndex,
-        question: none ? null : publishQuestion({ site: args.siteName, ...plan, indexItem: includesIndex }),
-        nothing: none ? nothingToPublish(plan) : null,
-      };
+      return { kind: 'ask', publishId: id, question: publishQuestion(args.siteName, plan) };
     },
 
     async run(args: Parameters<OeqApi['publishRun']>[0]): Promise<PublishRunResult> {
@@ -107,7 +74,7 @@ export function createPublishHandlers(deps: PublishHandlerDeps) {
       held = null;
       const connection = await deps.connect(instanceId);
       assertNotGuest(await connection.client.currentUser(), 'Sign in to this site again, then publish.');
-      return publishReport(await publishDrafts(connection.client, plan.drafts), plan.unreadable);
+      return texts(publishReport(plan, await publishDrafts(connection.client, plan.drafts)));
     },
   };
 }

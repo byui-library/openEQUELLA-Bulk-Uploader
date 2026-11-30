@@ -85,7 +85,8 @@ describe('publish, desktop side', () => {
       siteName: 'Sandbox',
       source: { recordPaths: [await recordFile(['d1', 'l1', 'x1'])] },
     });
-    expect(preview).toMatchObject({ publishId: 'p1', drafts: 1, includesIndex: false, nothing: null });
+    if (preview.kind !== 'ask') throw new Error('expected a question');
+    expect(preview.publishId).toBe('p1');
     expect(preview.question).toMatch(/^Publish 1 draft on Sandbox\?/);
     expect(preview.question).toContain('1 is already published and left as it is.');
     expect(preview.question).toContain('FQ_x1.pdf (deleted)');
@@ -104,7 +105,7 @@ describe('publish, desktop side', () => {
       siteName: 'Sandbox',
       source: { manifestPath: await manifestFile([{ status: 'created', itemUuid: 'd1', itemVersion: 1 }, { status: 'failed' }]) },
     });
-    expect(preview.drafts).toBe(1);
+    expect(preview).toMatchObject({ kind: 'ask', question: expect.stringMatching(/^Publish 1 draft on/) });
   });
 
   it('has no question when there is nothing to publish', async () => {
@@ -114,11 +115,7 @@ describe('publish, desktop side', () => {
       siteName: 'Sandbox',
       source: { recordPaths: [await recordFile(['l1'])] },
     });
-    expect(preview).toMatchObject({
-      drafts: 0,
-      question: null,
-      nothing: { line: 'No drafts to publish: 1 already published.', failed: false },
-    });
+    expect(preview).toEqual({ kind: 'nothing', lines: ['No drafts to publish: 1 already published.'], failed: false });
   });
 
   it('calls an item it could not read a FAILURE, never "nothing to publish"', async () => {
@@ -128,9 +125,8 @@ describe('publish, desktop side', () => {
       siteName: 'Sandbox',
       source: { recordPaths: [await recordFile(['gone'])] },
     });
-    expect(preview.question).toBeNull();
-    expect(preview.nothing?.failed).toBe(true);
-    expect(preview.nothing?.line).toMatch(/1 could not be read/);
+    expect(preview).toMatchObject({ kind: 'nothing', failed: true });
+    if (preview.kind === 'nothing') expect(preview.lines.join('\n')).toMatch(/1 could not be read/);
   });
 
   it('refuses a batch of another site before any request', async () => {

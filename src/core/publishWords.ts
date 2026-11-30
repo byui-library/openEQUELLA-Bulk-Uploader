@@ -1,5 +1,6 @@
 // src/core/publishWords.ts
-// Imports nothing: the sandboxed renderer shows the same words as the CLI.
+// Imports nothing that reaches node:*: the sandboxed renderer shows the same words as the CLI.
+import { plural } from './seriesIndex/words.js';
 
 /**
  * The one confirm and the one report for publishing a batch's drafts. ONE
@@ -16,102 +17,100 @@
 interface Named {
   label: string;
 }
+type Statused = Named & { status: string };
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const list = (items: readonly (Named & { status: string })[]) =>
-  items.map((i) => `${i.label} (${i.status})`).join('; ');
+/** A target: one of the batch's items, or the series index item. */
+interface Target extends Named {
+  kind: 'batch' | 'index';
+}
 
-export function publishQuestion(p: {
+/** What `planBatch` found, as far as anything needs to SAY it. */
+export interface PlanView {
+  drafts: readonly Target[];
+  already: readonly Named[];
+  leftAlone: readonly Statused[];
+  unreadable: readonly Statused[];
+}
+
+/** What `publishDrafts` reports, as far as anything needs to say it. */
+export interface OutcomeView {
+  live: readonly Named[];
+  moderating: readonly Named[];
+  notPublished: readonly (Statused & { error?: string })[];
+}
+
+/** One line of a report. `failure` lines go to stderr on the CLI and make the run fail. */
+export interface ReportLine {
+  text: string;
+  failure: boolean;
+}
+
+/** Said when the operator declines the question. */
+export const DECLINED = 'Nothing was published.';
+
+const list = (items: readonly Statused[]) => items.map((i) => `${i.label} (${i.status})`).join('; ');
+
+export function publishQuestion(
   /**
    * The site as the surface knows it: the desktop has the operator's label
    * and the address ("Production (https://content.example.edu)"), the CLI
    * only the configured address. The rest of the question is one copy.
    */
-  site: string;
-  drafts: readonly Named[];
-  already: readonly Named[];
-  leftAlone: readonly (Named & { status: string })[];
-  /** Items whose status could not be read: named, never touched. */
-  unreadable: readonly (Named & { status: string })[];
-  /** Whether the series index item is among `drafts`, named on its own. */
-  indexItem: boolean;
-}): string {
-  const batchDrafts = p.indexItem ? p.drafts.length - 1 : p.drafts.length;
+  site: string,
+  plan: PlanView,
+): string {
+  const batch = plan.drafts.filter((d) => d.kind === 'batch').length;
+  const index = plan.drafts.some((d) => d.kind === 'index');
   const what =
-    batchDrafts === 0 && p.indexItem
+    batch === 0 && index
       ? 'the series index item'
-      : count(batchDrafts, 'draft', 'drafts') + (p.indexItem ? ' and the series index item' : '');
+      : plural(batch, 'draft', 'drafts') + (index ? ' and the series index item' : '');
   const parts = [
-    `Publish ${what} on ${p.site}?`,
+    `Publish ${what} on ${site}?`,
     'They become public immediately if the collection has no moderation step, or go into moderation if it has one.',
   ];
-  if (p.already.length > 0) {
-    const one = p.already.length === 1;
-    parts.push(`${count(p.already.length, 'is', 'are')} already published and left as ${one ? 'it is' : 'they are'}.`);
+  if (plan.already.length > 0) {
+    const one = plan.already.length === 1;
+    parts.push(`${plural(plan.already.length, 'is', 'are')} already published and left as ${one ? 'it is' : 'they are'}.`);
   }
-  if (p.leftAlone.length > 0) {
-    parts.push(`${count(p.leftAlone.length, 'is', 'are')} left alone: ${list(p.leftAlone)}.`);
+  if (plan.leftAlone.length > 0) {
+    parts.push(`${plural(plan.leftAlone.length, 'is', 'are')} left alone: ${list(plan.leftAlone)}.`);
   }
-  if (p.unreadable.length > 0) {
-    parts.push(`${p.unreadable.length} could not be read and will not be touched: ${list(p.unreadable)}.`);
+  if (plan.unreadable.length > 0) {
+    parts.push(`${plan.unreadable.length} could not be read and will not be touched: ${list(plan.unreadable)}.`);
   }
   return parts.join(' ');
 }
 
 /**
- * Why nothing will be published, when no item is a draft -- and a FAILURE
- * when any item could not be read: nobody looked at those, so "nothing to
- * publish" would be a claim about items nobody checked.
+ * What happened -- or, with no `outcome`, why nothing will (the plan has no
+ * draft) -- and whether that is a FAILURE. Anything not published fails; so
+ * does any item that could not be read beforehand: nobody checked it, so it
+ * is never reported as handled.
  */
-export function nothingToPublish(p: {
-  already: readonly unknown[];
-  leftAlone: readonly (Named & { status: string })[];
-  unreadable: readonly (Named & { status: string })[];
-}): { line: string; failed: boolean } {
-  const parts = [`No drafts to publish: ${p.already.length} already published`];
-  if (p.leftAlone.length > 0) parts.push(`${p.leftAlone.length} left alone (${list(p.leftAlone)})`);
-  if (p.unreadable.length > 0) parts.push(`${p.unreadable.length} could not be read (${list(p.unreadable)})`);
-  return { line: `${parts.join(', ')}.`, failed: p.unreadable.length > 0 };
-}
-
-/**
- * What each item IS after the run, and whether that is a failure: anything
- * not published, or any item that could not be read beforehand (`unreadable`,
- * from the plan -- never checked, so never reported as handled).
- */
-export function publishReport(
-  o: {
-    live: readonly Named[];
-    moderating: readonly Named[];
-    notPublished: readonly (Named & { status: string; error?: string })[];
-  },
-  unreadable: readonly (Named & { status: string })[] = [],
-): { lines: string[]; failed: boolean } {
-  const lines = outcomeLines(o);
-  if (unreadable.length > 0) lines.push(`Not checked: ${unreadable.length} could not be read -- ${list(unreadable)}.`);
-  return {
-    lines: lines.length > 0 ? lines : ['Nothing was published.'],
-    failed: o.notPublished.length > 0 || unreadable.length > 0,
-  };
-}
-
-function outcomeLines(o: {
-  live: readonly Named[];
-  moderating: readonly Named[];
-  notPublished: readonly (Named & { status: string; error?: string })[];
-}): string[] {
-  const lines: string[] = [];
-  if (o.live.length > 0) lines.push(`Live now: ${o.live.length}.`);
-  if (o.moderating.length > 0) {
-    lines.push(
-      `In moderation: ${o.moderating.length} (the collection has a moderation step; they go live when approved).`,
-    );
+export function publishReport(plan: PlanView, outcome: OutcomeView | null): { lines: ReportLine[]; failed: boolean } {
+  const lines: ReportLine[] = [];
+  if (outcome === null) {
+    const alone = plan.leftAlone.length > 0 ? `, ${plan.leftAlone.length} left alone (${list(plan.leftAlone)})` : '';
+    lines.push({ text: `No drafts to publish: ${plan.already.length} already published${alone}.`, failure: false });
+  } else {
+    if (outcome.live.length > 0) lines.push({ text: `Live now: ${outcome.live.length}.`, failure: false });
+    if (outcome.moderating.length > 0) {
+      lines.push({
+        text: `In moderation: ${outcome.moderating.length} (the collection has a moderation step; they go live when approved).`,
+        failure: false,
+      });
+    }
+    if (outcome.notPublished.length > 0) {
+      const each = outcome.notPublished
+        .map((n) => `${n.label}: ${n.status === 'draft' ? 'still draft' : n.status}${n.error ? ` (${n.error})` : ''}`)
+        .join('; ');
+      lines.push({ text: `Not published: ${outcome.notPublished.length} -- ${each}.`, failure: true });
+    }
+    if (lines.length === 0) lines.push({ text: DECLINED, failure: false });
   }
-  if (o.notPublished.length > 0) {
-    const each = o.notPublished
-      .map((n) => `${n.label}: ${n.status === 'draft' ? 'still draft' : n.status}${n.error ? ` (${n.error})` : ''}`)
-      .join('; ');
-    lines.push(`Not published: ${o.notPublished.length} -- ${each}.`);
+  if (plan.unreadable.length > 0) {
+    lines.push({ text: `Not checked: ${plan.unreadable.length} could not be read -- ${list(plan.unreadable)}.`, failure: true });
   }
-  return lines;
+  return { lines, failed: lines.some((l) => l.failure) };
 }

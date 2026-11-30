@@ -624,18 +624,14 @@ export interface OeqApi {
 /** Which batch to publish: a run's job file (Results), or batch records (a past batch). */
 export type PublishSource = { manifestPath: string } | { recordPaths: string[] };
 
-export interface PublishPreview {
-  publishId: string;
-  drafts: number;
-  includesIndex: boolean;
-  /** The one confirm, from core/publishWords.ts; null when there is no draft to publish. */
-  question: string | null;
-  /**
-   * When there is no draft: why, as one line, and whether that is a FAILURE
-   * (an item could not be read, so nobody checked it). Null when there are drafts.
-   */
-  nothing: { line: string; failed: boolean } | null;
-}
+/**
+ * `ask`: there are drafts -- the one confirm (core/publishWords.ts), and the
+ * id the run must quote. `nothing`: no draft to publish -- why, and whether
+ * that is a FAILURE (an item could not be read, so nobody checked it).
+ */
+export type PublishPreview =
+  | { kind: 'ask'; publishId: string; question: string }
+  | { kind: 'nothing'; lines: string[]; failed: boolean };
 
 export interface PublishRunResult {
   /** core/publishWords.ts#publishReport -- what each item IS now. */

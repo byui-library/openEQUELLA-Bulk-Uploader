@@ -11,7 +11,8 @@ import type {
 } from '../ipc.js';
 import type { CurrentUser, CollectionSummary } from '../../core/client.js';
 import type { TemplateSummary } from '../../core/extract/templates.js';
-import { idlePublish, type PublishState } from './publishPanel.js';
+import { idlePublish, type PastBatch, type PublishState } from './publishPanel.js';
+import { DECLINED } from '../../core/publishWords.js';
 import { rowLabel, type ItemState } from '../../core/types.js';
 import { initialScreen, nextScreen, settingsReturnTo, type Screen, type ScreenEvent } from './state.js';
 import { errorMessage } from './errors.js';
@@ -67,6 +68,11 @@ declare global {
  */
 interface AppState extends BatchState {
   screen: Screen;
+  /**
+   * Choose's "Publish a past batch…" -- its records and its own publish
+   * state. Not part of any batch, so never reset by one: it lives until Close.
+   */
+  pastPublish: { past: PastBatch; publish: PublishState } | null;
   // Every site the operator has added, read from the store at startup and
   // after every save. UI_INSTANCES (what the app SHIPS with) is empty; this
   // is the real list -- see ui/instances.ts.
@@ -291,7 +297,7 @@ function initialState(): AppState {
     retrying: false,
     resultsError: null,
     publish: idlePublish(),
-    publishPast: null,
+    pastPublish: null,
   };
 }
 
@@ -369,8 +375,8 @@ async function handlePublishPast(): Promise<void> {
     return;
   }
   if (paths.length === 0) return;
-  state.publishPast = { records: paths, templates: null, templateId: '' };
-  state.publish = idlePublish();
+  const opened = { past: { records: paths, templates: null, templateId: '' }, publish: idlePublish() };
+  state.pastPublish = opened;
   render();
   let templates: TemplateSummary[];
   try {
@@ -379,10 +385,24 @@ async function handlePublishPast(): Promise<void> {
     // The index item is optional: without the list, the batch can still be published.
     templates = [];
   }
-  if (state.publishPast !== null && state.publishPast.records === paths) {
-    state.publishPast = { ...state.publishPast, templates };
+  // Only into the panel that asked: it may have been closed, or reopened on other records.
+  if (state.pastPublish === opened) {
+    state.pastPublish = { ...opened, past: { ...opened.past, templates } };
     render();
   }
+}
+
+/** Where a publish shows: Results' own state, or Choose's past-batch panel. */
+type PublishSlot = 'results' | 'past';
+
+function publishState(slot: PublishSlot): PublishState | null {
+  return slot === 'results' ? state.publish : (state.pastPublish?.publish ?? null);
+}
+
+function setPublishState(slot: PublishSlot, next: PublishState): void {
+  if (slot === 'results') state.publish = next;
+  else if (state.pastPublish !== null) state.pastPublish = { ...state.pastPublish, publish: next };
+  render();
 }
 
 /**
@@ -391,15 +411,12 @@ async function handlePublishPast(): Promise<void> {
  * once), then publish and show what each item IS now. Nothing is sent
  * before the operator agrees, and a batch with no drafts asks nothing.
  */
-async function runPublish(source: PublishSource, templateId?: string): Promise<void> {
-  if (state.publish.busy) return;
+async function runPublish(slot: PublishSlot, source: PublishSource, templateId?: string): Promise<void> {
+  // Not open, or already running.
+  if (publishState(slot)?.busy !== false) return;
   const site = currentInstance();
-  state.publish = { ...idlePublish(), busy: true };
-  render();
-  const done = (patch: Partial<PublishState>) => {
-    state.publish = { ...idlePublish(), ...patch };
-    render();
-  };
+  setPublishState(slot, { ...idlePublish(), busy: true });
+  const done = (patch: Partial<PublishState>) => setPublishState(slot, { ...idlePublish(), ...patch });
   try {
     const preview = await window.oeq.publishPreview({
       instanceId: state.instanceId,
@@ -407,16 +424,15 @@ async function runPublish(source: PublishSource, templateId?: string): Promise<v
       source,
       ...(templateId !== undefined ? { templateId } : {}),
     });
-    if (preview.question === null) {
-      done({ lines: [preview.nothing?.line ?? 'No drafts to publish.'], failed: preview.nothing?.failed ?? false });
+    if (preview.kind === 'nothing') {
+      done({ lines: preview.lines, failed: preview.failed });
       return;
     }
     if (!window.confirm(preview.question)) {
-      done({ lines: ['Nothing was published.'] });
+      done({ lines: [DECLINED] });
       return;
     }
-    const result = await window.oeq.publishRun({ publishId: preview.publishId });
-    done({ lines: result.lines, failed: result.failed });
+    done(await window.oeq.publishRun({ publishId: preview.publishId }));
   } catch (err) {
     done({ error: errorMessage(err) });
   }
@@ -524,21 +540,21 @@ function render(): void {
         onSignOut: handleSignOut,
         onBuildIndex: openCollectionIndexFlow,
         onBuildIndexFromRecords: () => void handleIndexFromRecords(),
-        publishPast: state.publishPast,
-        publish: state.publish,
+        publishPast: state.pastPublish?.past ?? null,
+        publish: state.pastPublish?.publish ?? idlePublish(),
         onPublishPast: () => void handlePublishPast(),
         onPublishPastTemplate: (id) => {
-          if (state.publishPast !== null) state.publishPast = { ...state.publishPast, templateId: id };
+          const open = state.pastPublish;
+          if (open !== null) state.pastPublish = { ...open, past: { ...open.past, templateId: id } };
         },
         onPublishPastRun: () => {
-          const past = state.publishPast;
-          if (past !== null) void runPublish({ recordPaths: past.records }, past.templateId || undefined);
+          const past = state.pastPublish?.past;
+          if (past) void runPublish('past', { recordPaths: past.records }, past.templateId || undefined);
         },
         onPublishPastClose: () => {
           // Not mid-publish: the question and the result belong to this panel.
-          if (state.publish.busy) return;
-          state.publishPast = null;
-          state.publish = idlePublish();
+          if (state.pastPublish?.publish.busy) return;
+          state.pastPublish = null;
           render();
         },
         onExtract: () => {
@@ -633,7 +649,7 @@ function render(): void {
           publish: state.publish,
           onPublishDrafts: () => {
             const manifestPath = state.reviewPlan?.manifestPath;
-            if (manifestPath) void runPublish({ manifestPath });
+            if (manifestPath) void runPublish('results', { manifestPath });
           },
           // Both non-destructive, both the same handlers Choose uses. Done was
           // a dead end: another spreadsheet, a collection link, and nothing
@@ -2101,9 +2117,6 @@ async function handleUpload(): Promise<void> {
     state.runReport = null;
     state.interruptedEntries = [];
     state.resultsError = null;
-    // A publish shown earlier -- a past batch's, from Choose -- is not this run's.
-    state.publish = idlePublish();
-    state.publishPast = null;
     state.screen = nextScreen('confirm', { type: 'uploadStarted' });
     render();
 
@@ -2181,6 +2194,9 @@ function handleProgress(p: RunProgress): void {
 async function finishRun(manifestPath: string, report: RunReport): Promise<void> {
   state.runReport = report;
   state.resultsError = null;
+  // THE one reset of Results' publish state, for every run and every retry:
+  // a publish result describes the batch as it was before this run.
+  state.publish = idlePublish();
   try {
     const manifest = await window.oeq.loadManifest(manifestPath);
     state.interruptedEntries = manifest.entries
@@ -2224,8 +2240,6 @@ async function handleRetryFailed(): Promise<void> {
   const manifestPath = state.reviewPlan.manifestPath;
   state.retrying = true;
   state.resultsError = null;
-  // A retry can make new drafts: an earlier "Live now" describes the batch as it was.
-  state.publish = idlePublish();
   render();
   try {
     await window.oeq.retryFailed(manifestPath);

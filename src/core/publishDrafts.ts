@@ -1,16 +1,20 @@
 // src/core/publishDrafts.ts
-import type { OeqClient } from './client.js';
+import type { CollectionSummary, OeqClient } from './client.js';
+import type { SchemaInfo } from './discovery.js';
 import { describeReason } from './errorReason.js';
 import { ValidationError } from './errors.js';
 import type { Profile } from './extract/types.js';
-import type { BatchRecord } from './seriesIndex/batchRecord.js';
+import { loadManifest } from './state.js';
+import { assertSameSite, readBatchRecordsFor, recordFromManifest, type BatchRecord } from './seriesIndex/batchRecord.js';
+import { resolveIndexSchema, type SourceSite } from './seriesIndex/build.js';
 import { findExistingIndex, type IndexClient } from './seriesIndex/publish.js';
 import { indexRecord, type IndexSchema } from './seriesIndex/record.js';
-import { rowLabel, type Manifest } from './types.js';
 
 /**
  * Publish the drafts ONE UPLOAD created -- the items its batch record or
- * manifest lists, and nothing a search turns up.
+ * manifest lists, and nothing a search turns up. ONE flow for the CLI and the
+ * desktop: `readPublishBatch` (no request), then `planBatch` (reads), then
+ * `publishDrafts` (submits). The surfaces only ask the question and print.
  *
  * A draft is SUBMITTED (`client.submitItem`). In a collection with no
  * moderation workflow it goes live; in one with a workflow it goes into
@@ -29,6 +33,8 @@ export interface PublishTarget {
   version: number;
   /** How the operator knows it: a row label, or "the series index item". */
   label: string;
+  /** One of the batch's items, or the series index item (found by a template). */
+  kind: 'batch' | 'index';
 }
 
 export type StatusedTarget = PublishTarget & { status: string };
@@ -37,7 +43,7 @@ export interface PublishPlan {
   /** Current drafts: these are submitted. */
   drafts: PublishTarget[];
   /** Live, or on their way (moderating, review): skipped. */
-  already: StatusedTarget[];
+  already: PublishTarget[];
   /** Withdrawn (deleted, archived, ...): never touched. */
   leftAlone: StatusedTarget[];
   /**
@@ -57,21 +63,52 @@ export interface PublishOutcome {
   notPublished: (StatusedTarget & { error?: string })[];
 }
 
+/** Which batch: batch records (a past batch), or a run's job file. */
+export type PublishSourceChoice = { records: readonly string[] } | { manifest: string };
+
+export interface PublishBatch {
+  targets: PublishTarget[];
+  collectionUuid: string;
+  /** The configured schema, for the configured collection only (as `resolveIndexSource`). */
+  fallbackSchemaUuid: string;
+}
+
 const PUBLISHED = new Set(['live', 'moderating', 'review']);
 const IN_MODERATION = new Set(['moderating', 'review']);
-
-export function targetsFromRecord(record: BatchRecord): PublishTarget[] {
-  return record.items.map((i) => ({ uuid: i.uuid, version: i.version, label: i.label }));
-}
-
-/** Only the rows that created an item; the rest have nothing to publish. */
-export function targetsFromManifest(manifest: Manifest): PublishTarget[] {
-  return manifest.entries.flatMap((e) =>
-    e.itemUuid ? [{ uuid: e.itemUuid, version: e.itemVersion ?? 1, label: rowLabel(e) }] : [],
-  );
-}
+const OTHER_SITE = 'its items are not on this site';
 
 export const INDEX_ITEM_LABEL = 'the series index item';
+
+/**
+ * The batch's items. One rule for both sources: a job file is projected
+ * through `recordFromManifest`, so the two cannot disagree about what one
+ * batch created -- an incomplete item that kept FEWER files than were sent is
+ * not in it, and stays a draft to be checked by hand, as the run said.
+ */
+export function targetsFromRecord(record: BatchRecord): PublishTarget[] {
+  return record.items.map((i) => ({ uuid: i.uuid, version: i.version, label: i.label, kind: 'batch' as const }));
+}
+
+/**
+ * Read the batch and check it was made on this site. Makes NO request, so a
+ * batch of another site is refused before anything signs in.
+ */
+export async function readPublishBatch(choice: PublishSourceChoice, site: SourceSite): Promise<PublishBatch> {
+  let record: BatchRecord;
+  if ('records' in choice) {
+    record = await readBatchRecordsFor(choice.records, site.baseUrl, OTHER_SITE);
+  } else {
+    const manifest = await loadManifest(choice.manifest);
+    assertSameSite('job file', manifest.baseUrl, site.baseUrl, OTHER_SITE);
+    record = recordFromManifest(manifest, null);
+  }
+  const configured = site.configuredCollectionUuid !== '' && record.collectionUuid === site.configuredCollectionUuid;
+  return {
+    targets: targetsFromRecord(record),
+    collectionUuid: record.collectionUuid,
+    fallbackSchemaUuid: configured ? site.configuredSchemaUuid : '',
+  };
+}
 
 /**
  * The series index item, found the way the index build finds it: by the
@@ -92,7 +129,9 @@ export async function findIndexTarget(
     throw new ValidationError('This template has no index section, so it names no series index item.');
   }
   const existing = await findExistingIndex(client, collectionUuid, indexRecord(profile.index, schema));
-  if (existing.kind === 'one') return { uuid: existing.uuid, version: existing.version, label: INDEX_ITEM_LABEL };
+  if (existing.kind === 'one') {
+    return { uuid: existing.uuid, version: existing.version, label: INDEX_ITEM_LABEL, kind: 'index' };
+  }
   if (existing.kind === 'many') {
     throw new ValidationError(
       `${existing.items.length} items carry this series index's identifier ` +
@@ -101,6 +140,29 @@ export async function findIndexTarget(
     );
   }
   return null;
+}
+
+/**
+ * The batch's plan: every target's current status, with the series index item
+ * added when a template is given and it is not already one of the batch's.
+ * Reads only.
+ */
+export async function planBatch(
+  client: Pick<OeqClient, 'getItemStatus'> &
+    Pick<IndexClient, 'findByField'> & {
+      getCollection(uuid: string): Promise<CollectionSummary>;
+      getSchema(uuid: string): Promise<SchemaInfo>;
+    },
+  batch: PublishBatch,
+  template?: Pick<Profile, 'index'>,
+): Promise<PublishPlan> {
+  let targets = batch.targets;
+  if (template !== undefined) {
+    const schema = await resolveIndexSchema(client, batch.collectionUuid, batch.fallbackSchemaUuid);
+    const index = await findIndexTarget(client, batch.collectionUuid, template, schema);
+    if (index !== null && !targets.some((t) => t.uuid === index.uuid)) targets = [...targets, index];
+  }
+  return planPublish(client, targets);
 }
 
 /** Each target's CURRENT status, read one at a time. Changes nothing. */
@@ -118,7 +180,7 @@ export async function planPublish(
       continue;
     }
     if (status === 'draft') plan.drafts.push(t);
-    else if (PUBLISHED.has(status)) plan.already.push({ ...t, status });
+    else if (PUBLISHED.has(status)) plan.already.push(t);
     else plan.leftAlone.push({ ...t, status });
   }
   return plan;

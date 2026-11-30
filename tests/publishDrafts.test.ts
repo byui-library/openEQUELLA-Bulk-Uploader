@@ -1,11 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { OeqClient } from '../src/core/client.js';
+import { saveManifest } from '../src/core/state.js';
 import { OAuthClientCredentials } from '../src/core/auth.js';
 import {
   findIndexTarget,
   planPublish,
   publishDrafts,
-  targetsFromManifest,
+  readPublishBatch,
   targetsFromRecord,
   type PublishTarget,
 } from '../src/core/publishDrafts.js';
@@ -18,7 +22,7 @@ let client: OeqClient;
 
 const put = (uuid: string, status: string) =>
   mock.state.collectionItems.push({ uuid, version: 1, status, attachments: [], fields: {} });
-const target = (uuid: string): PublishTarget => ({ uuid, version: 1, label: `FQ_${uuid}.pdf` });
+const target = (uuid: string): PublishTarget => ({ uuid, version: 1, label: `FQ_${uuid}.pdf`, kind: 'batch' });
 
 beforeEach(async () => {
   mock = await startMockServer();
@@ -37,10 +41,7 @@ describe('planPublish', () => {
     put('a1', 'archived');
     const plan = await planPublish(client, ['d1', 'l1', 'm1', 'x1', 'a1', 'gone'].map(target));
     expect(plan.drafts.map((t) => t.uuid)).toEqual(['d1']);
-    expect(plan.already.map((t) => [t.uuid, t.status])).toEqual([
-      ['l1', 'live'],
-      ['m1', 'moderating'],
-    ]);
+    expect(plan.already.map((t) => t.uuid)).toEqual(['l1', 'm1']);
     expect(plan.leftAlone.map((t) => t.uuid)).toEqual(['x1', 'a1']);
     // Kept apart: an unread item is a failure, never "nothing to publish".
     expect(plan.unreadable.map((t) => t.uuid)).toEqual(['gone']);
@@ -110,16 +111,64 @@ describe('targets', () => {
       items: [{ row: 2, uuid: 'u1', version: 3, title: 'T', label: 'FQ_1971_Vol1 (2 files)', state: 'draft', files: [] }],
       leftOut: [],
     } satisfies BatchRecord;
-    expect(targetsFromRecord(record)).toEqual([{ uuid: 'u1', version: 3, label: 'FQ_1971_Vol1 (2 files)' }]);
+    expect(targetsFromRecord(record)).toEqual([{ uuid: 'u1', version: 3, label: 'FQ_1971_Vol1 (2 files)', kind: 'batch' }]);
   });
 
-  it('from a manifest: only the rows that created an item', () => {
-    const entry = (over: Partial<ManifestEntry>): ManifestEntry =>
-      ({ rowNumber: 2, source: 'FQ_1971_Vol1_No1.pdf', files: [{ name: 'FQ_1971_Vol1_No1.pdf' }], metadata: {}, status: 'pending', attempts: 0, ...over }) as ManifestEntry;
-    const manifest = {
-      entries: [entry({ status: 'created', itemUuid: 'u1', itemVersion: 1 }), entry({ rowNumber: 3, status: 'failed' })],
-    } as unknown as Manifest;
-    expect(targetsFromManifest(manifest)).toEqual([{ uuid: 'u1', version: 1, label: 'FQ_1971_Vol1_No1.pdf' }]);
+  it("from a job file: the batch record's own rule for what the batch created", async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'oeq-publish-batch-'));
+    try {
+      const entry = (over: Partial<ManifestEntry>): ManifestEntry => ({
+        rowNumber: 2,
+        source: 'FQ_1971_Vol1_No1.pdf',
+        files: [{ path: 'C:/b/FQ_1971_Vol1_No1.pdf', name: 'FQ_1971_Vol1_No1.pdf' }],
+        metadata: {},
+        status: 'pending',
+        attempts: 0,
+        ...over,
+      });
+      const manifest: Manifest = {
+        version: 2,
+        createdAt: '2026-11-20T08:00:00.000Z',
+        baseUrl: 'https://oeq.example.edu',
+        collectionUuid: 'c1',
+        schemaUuid: 's1',
+        itemState: 'draft',
+        attachmentColumn: 'attachment name',
+        warnings: [],
+        entries: [
+          entry({ status: 'created', itemUuid: 'u1', itemVersion: 1, attachmentUuids: ['a'] }),
+          entry({ rowNumber: 3, status: 'failed' }),
+          // An item that kept fewer files than were sent: not in the batch, stays a draft to check by hand.
+          entry({
+            rowNumber: 4,
+            status: 'incomplete',
+            itemUuid: 'u4',
+            itemVersion: 1,
+            files: [
+              { path: 'C:/b/x1.pdf', name: 'x1.pdf' },
+              { path: 'C:/b/x2.pdf', name: 'x2.pdf' },
+            ],
+            attachmentUuids: ['b'],
+          }),
+        ],
+      };
+      const path = join(dir, 'job.json');
+      await saveManifest(path, manifest);
+      const site = { baseUrl: 'https://oeq.example.edu/', configuredCollectionUuid: 'c1', configuredSchemaUuid: 's-cfg' };
+      expect(await readPublishBatch({ manifest: path }, site)).toEqual({
+        targets: [{ uuid: 'u1', version: 1, label: 'FQ_1971_Vol1_No1.pdf', kind: 'batch' }],
+        collectionUuid: 'c1',
+        fallbackSchemaUuid: 's-cfg',
+      });
+      // Another site: refused, with publishing's own reason.
+      await expect(
+        readPublishBatch({ manifest: path }, { ...site, baseUrl: 'https://oeq-test.example.edu' }),
+      ).rejects.toThrow(/job file was made on a different site.*its items are not on this site/);
+      // The configured schema is lent only to the configured collection.
+      expect((await readPublishBatch({ manifest: path }, { ...site, configuredCollectionUuid: 'other' })).fallbackSchemaUuid).toBe('');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -152,6 +201,7 @@ describe('findIndexTarget', () => {
       uuid: 'idx0',
       version: 2,
       label: 'the series index item',
+      kind: 'index',
     });
     expect(client.asked).toEqual(['DC/identifier=FQ_index']);
   });
