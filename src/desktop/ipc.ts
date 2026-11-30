@@ -604,6 +604,40 @@ export interface OeqApi {
   indexLinkVolumes(args: {
     buildId: string;
   }): Promise<{ added: number; updated: number; alreadyThere: number; failed: { heading: string; reason: string }[] }>;
+
+  /**
+   * Read every item ONE batch created, from its job file or batch records,
+   * and say what publishing would do. Changes nothing. With `templateId`, the
+   * series index item that template names is included. `siteName` is how the
+   * question names the site.
+   */
+  publishPreview(args: {
+    instanceId: string;
+    siteName: string;
+    source: PublishSource;
+    templateId?: string;
+  }): Promise<PublishPreview>;
+  /** Submit the drafts the preview counted -- once; a second call with the same id is refused. */
+  publishRun(args: { publishId: string }): Promise<PublishRunResult>;
+}
+
+/** Which batch to publish: a run's job file (Results), or batch records (a past batch). */
+export type PublishSource = { manifestPath: string } | { recordPaths: string[] };
+
+export interface PublishPreview {
+  publishId: string;
+  drafts: number;
+  already: number;
+  leftAlone: { label: string; status: string }[];
+  includesIndex: boolean;
+  /** The one confirm, from core/publishWords.ts; null when there is no draft to publish. */
+  question: string | null;
+}
+
+export interface PublishRunResult {
+  /** core/publishWords.ts#publishReport -- what each item IS now. */
+  lines: string[];
+  failed: boolean;
 }
 
 /** How far an extract run has got reading its batch. */
@@ -721,4 +755,6 @@ export const CHANNELS = {
   indexUpload: 'oeq:indexUpload',
   indexLinkVolumes: 'oeq:indexLinkVolumes',
   chooseIndexRecords: 'oeq:chooseIndexRecords',
+  publishPreview: 'oeq:publishPreview',
+  publishRun: 'oeq:publishRun',
 } as const;
