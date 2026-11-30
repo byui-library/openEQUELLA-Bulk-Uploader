@@ -5,10 +5,13 @@ import type {
   InstanceChoice,
   ModelChoice,
   PlanReport,
+  PublishSource,
   RunProgress,
   RunReport,
 } from '../ipc.js';
 import type { CurrentUser, CollectionSummary } from '../../core/client.js';
+import type { TemplateSummary } from '../../core/extract/templates.js';
+import { idlePublish, type PublishState } from './publishPanel.js';
 import { rowLabel, type ItemState } from '../../core/types.js';
 import { initialScreen, nextScreen, settingsReturnTo, type Screen, type ScreenEvent } from './state.js';
 import { errorMessage } from './errors.js';
@@ -287,6 +290,8 @@ function initialState(): AppState {
     interruptedEntries: [],
     retrying: false,
     resultsError: null,
+    publish: idlePublish(),
+    publishPast: null,
   };
 }
 
@@ -351,6 +356,77 @@ async function handleIndexFromRecords(): Promise<void> {
     return;
   }
   if (paths.length > 0) openIndexFlow({ recordPaths: paths });
+}
+
+/** Choose's "Publish a past batch…": pick its records, then offer the index templates. */
+async function handlePublishPast(): Promise<void> {
+  let paths: string[];
+  try {
+    paths = await window.oeq.chooseIndexRecords();
+  } catch (err) {
+    state.chooseError = errorMessage(err);
+    render();
+    return;
+  }
+  if (paths.length === 0) return;
+  state.publishPast = { records: paths, templates: null, templateId: '' };
+  state.publish = idlePublish();
+  render();
+  let templates: TemplateSummary[];
+  try {
+    templates = await window.oeq.indexTemplates();
+  } catch {
+    // The index item is optional: without the list, the batch can still be published.
+    templates = [];
+  }
+  if (state.publishPast !== null && state.publishPast.records === paths) {
+    state.publishPast = { ...state.publishPast, templates };
+    render();
+  }
+}
+
+/**
+ * Read the batch, ask the ONE question core words (naming the site, the
+ * count, and that a collection with no moderation step puts them live at
+ * once), then publish and show what each item IS now. Nothing is sent
+ * before the operator agrees, and a batch with no drafts asks nothing.
+ */
+async function runPublish(source: PublishSource, templateId?: string): Promise<void> {
+  if (state.publish.busy) return;
+  const site = currentInstance();
+  state.publish = { ...idlePublish(), busy: true };
+  render();
+  const done = (patch: Partial<PublishState>) => {
+    state.publish = { ...idlePublish(), ...patch };
+    render();
+  };
+  try {
+    const preview = await window.oeq.publishPreview({
+      instanceId: state.instanceId,
+      siteName: site ? `${site.label} (${site.baseUrl})` : state.instanceId,
+      source,
+      ...(templateId !== undefined ? { templateId } : {}),
+    });
+    if (preview.question === null) {
+      const alone = preview.leftAlone.map((l) => `${l.label}: ${l.status}`).join('; ');
+      done({
+        lines: [
+          `No drafts to publish: ${preview.already} already published` +
+            (preview.leftAlone.length > 0 ? `, ${preview.leftAlone.length} left alone (${alone})` : '') +
+            '.',
+        ],
+      });
+      return;
+    }
+    if (!window.confirm(preview.question)) {
+      done({ lines: ['Nothing was published.'] });
+      return;
+    }
+    const result = await window.oeq.publishRun({ publishId: preview.publishId });
+    done({ lines: result.lines, failed: result.failed });
+  } catch (err) {
+    done({ error: errorMessage(err) });
+  }
 }
 
 function render(): void {
@@ -455,6 +531,21 @@ function render(): void {
         onSignOut: handleSignOut,
         onBuildIndex: openCollectionIndexFlow,
         onBuildIndexFromRecords: () => void handleIndexFromRecords(),
+        publishPast: state.publishPast,
+        publish: state.publish,
+        onPublishPast: () => void handlePublishPast(),
+        onPublishPastTemplate: (id) => {
+          if (state.publishPast !== null) state.publishPast = { ...state.publishPast, templateId: id };
+        },
+        onPublishPastRun: () => {
+          const past = state.publishPast;
+          if (past !== null) void runPublish({ recordPaths: past.records }, past.templateId || undefined);
+        },
+        onPublishPastClose: () => {
+          state.publishPast = null;
+          state.publish = idlePublish();
+          render();
+        },
         onExtract: () => {
           // The extract flow owns its own state and render loop; app.ts hands
           // over the root element and gets it back on exit. Deliberately not
@@ -543,6 +634,12 @@ function render(): void {
           onAnotherBatch: handleAnotherBatch,
           onBuildIndex: openCollectionIndexFlow,
           onBuildIndexFromRecord: (path) => openIndexFlow({ recordPaths: [path] }),
+          uploadedAsDrafts: state.itemState === 'draft',
+          publish: state.publish,
+          onPublishDrafts: () => {
+            const manifestPath = state.reviewPlan?.manifestPath;
+            if (manifestPath) void runPublish({ manifestPath });
+          },
           // Both non-destructive, both the same handlers Choose uses. Done was
           // a dead end: another spreadsheet, a collection link, and nothing
           // else -- so changing a setting or moving to another site meant

@@ -4,6 +4,7 @@ import type { DuplicateChoice, DuplicateFinding } from '../../core/duplicates.js
 import type { ColumnReport, PlanReport, RunProgress, RunReport } from '../ipc.js';
 import type { ProgressLogEntry } from './screens/progress.js';
 import type { InterruptedEntry } from './screens/results.js';
+import { idlePublish, type PastBatch, type PublishState } from './publishPanel.js';
 
 /**
  * The parts of the app's state that belong to ONE batch.
@@ -46,6 +47,11 @@ export interface BatchState {
   interruptedEntries: InterruptedEntry[];
   retrying: boolean;
   resultsError: string | null;
+
+  /** Publishing a batch's drafts, on Results or Choose. */
+  publish: PublishState;
+  /** Choose's "Publish a past batch…", once its records are chosen. */
+  publishPast: PastBatch | null;
 }
 
 /**
@@ -90,5 +96,8 @@ export function clearedForNextBatch(): BatchState {
     interruptedEntries: [],
     retrying: false,
     resultsError: null,
+
+    publish: idlePublish(),
+    publishPast: null,
   };
 }
