@@ -1,54 +1,111 @@
-# Session handoff — updated 2026-11-30
+# Session handoff — updated 2026-11-30 (end of day)
 
 Read this first.
 
-## RESUME HERE — 2026-11-30
+## RESUME HERE — 2026-11-30 (end of day)
 
-**Two threads are open.**
+`main` is at **v1.5.0**. **Two feature branches are open, both pushed, no PR
+open for either.** Nothing on production was changed today; every request to
+production was a read-only, signed-out GET.
 
-**1. Publishing a batch's drafts. It is BUILT and REVIEWED on
-`feature/publish-drafts`, pushed.**
-- Not yet merged or released, and not yet run against a live site.
-- Spec: `docs/superpowers/specs/2026-11-30-publish-drafts-design.md`.
-  Plan: `docs/superpowers/plans/2026-11-30-publish-drafts.md`.
-- Why it exists: the Snake River Echoes series is on production as drafts.
-  The 2026-11-20 run left 39 items, plus the series index item. openEQUELLA's
-  bulk "Make live" fails on drafts (CLAUDE.md, Key domain facts).
-- What happened to it: one code review and a /simplify ran over it, and the
-  findings were fixed. The unreadable-is-a-failure rule is mutation-checked at
-  core, CLI and desktop.
-- Production's batch record: `Documents\repos\Snake River Echoes\extracted
-  Production.content.byui.edu.index.json`, from the batch-record route's first
-  real use. The desktop's `%APPDATA%\oeq-bulk-uploader\job.json` still held
-  that run on 2026-11-30, but the next plan replaces it.
-- Two other drafts that a signed-out search shows are outside the batch.
-  Publishing will not touch them.
-- **Next:**
-  1. Live proof on content-test. This publishes its 36 Snake River Echoes
-     drafts, so **ask the operator first**. Confirm signed out afterwards.
-  2. Production, run by the operator, from the record above, with the Snake
-     River Echoes template so the index item is included. Confirm signed out
-     that a guest sees the volumes live and can open a PDF.
-  3. PR, merge, release.
+### 1. `feature/publish-drafts` — BUILT and REVIEWED; live test next
 
-**2. A full-text search box for LIMB Gallery. The interview is paused**,
-waiting on (1), because the public search needs the items live. Decided so
-far:
-- **Scope:** Snake River Echoes PDFs only. They already have OCR text, so no
-  OCR step; confirm on a sample.
-- **Results:** page number plus snippet. openEQUELLA returns item-level hits
-  only (`keywordFoundInAttachment`), and indexes at most 100,000 characters
-  per file.
-- **Where:** in the series index page, plus an iframe of it in LIMB Gallery.
-  Framing is allowed (no X-Frame-Options), and calling the API directly from
-  the browser would fail on the doubled CORS header.
-- **Updates:** on demand from the Bulk Uploader.
-- **Filters:** volume and year, plus machine-suggested subjects.
-  - Free terms, each approved by staff.
-  - Written to the openEQUELLA record, per volume.
-- **Hosting:** unknown (IT to answer). A static, client-side index fits the
-  series' size.
-- **Next question:** none blocking. Resume with approaches, then the design.
+**Why it exists.** Snake River Echoes is on production as drafts: 39 items
+from the 2026-11-20 run, plus the series index item. openEQUELLA's bulk
+**"Make live"** failed on every one with *"The item is required to be in one
+of [archived] for this operation"*. Make live is reactivate, for archived
+items only; a draft is SUBMITTED (`POST /api/item/{uuid}/{v}/action/submit`).
+The bulk list offers no submit.
+
+**What it does.**
+- Where to find it:
+  - `oeq-upload publish --from-record <file...> | --manifest <file>
+    [--template <t>] [--yes]`.
+  - Desktop, Done screen: **"Publish this batch's drafts…"**.
+  - Desktop, Choose screen: **"Publish a past batch…"**.
+- One core flow, in `src/core/publishDrafts.ts`:
+  - `readPublishBatch`: makes no request; a batch made on another site is
+    refused.
+  - `planBatch`: reads every item's status from openEQUELLA, never from the
+    record, and adds the series index item when a template is given.
+  - `publishDrafts`: submits each draft, then reads it back.
+- The wording is in `src/core/publishWords.ts`: one question and one report,
+  with each line tagged as a failure or not.
+- An item it cannot read is never touched and makes the run FAIL.
+
+**State.**
+- 2,953 tests pass; typecheck and `build:desktop` are clean.
+- One code review and one /simplify ran; findings were fixed.
+- The unreadable-is-a-failure rule is mutation-checked at core, CLI and
+  desktop.
+- Spec: `docs/superpowers/specs/2026-11-30-publish-drafts-design.md`. Plan:
+  `docs/superpowers/plans/2026-11-30-publish-drafts.md`.
+- The submit call has **never run against a live site**.
+
+**Next: the live test the operator chose (a tiny new batch on content-test).**
+The operator clicks; nobody else can sign in as them.
+1. `git checkout feature/publish-drafts`, then `npm run desktop`. In the VS
+   Code terminal, run `Remove-Item Env:ELECTRON_RUN_AS_NODE` first.
+2. Sign in to content-test and choose a collection that is safe for test
+   items.
+3. Under "2. Spreadsheet", click **Save a template and sample file…** and save
+   to a new empty folder. Choose that spreadsheet and folder, then Continue.
+4. On Review, tick **Keep a record of this batch**. Upload as **Draft**.
+5. On Done, click **Publish this batch's drafts…**. Read the question, then OK.
+6. On Choose, click **Publish a past batch…**, pick the `.index.json` record
+   that was saved beside the sample sheet, then **Check and publish…**. It
+   should report them as already published and ask nothing.
+7. Signed out, confirm with a GET that a guest sees the test items as live.
+   The test items can be deleted afterwards.
+
+**Then production.** The operator runs it from the record
+`Documents\repos\Snake River Echoes\extracted Production.content.byui.edu.index.json`,
+with the Snake River Echoes template, so the index item is included.
+- This record is the batch-record route's first real use.
+- Afterwards, confirm signed out that a guest sees the volumes live and can
+  open a PDF.
+- Two other drafts that a signed-out search shows are outside the batch, and
+  are deliberately not touched.
+- After that: PR, read the review comments, merge, release.
+
+### 2. `feature/series-search` — Phase 1 spec WRITTEN, awaiting operator review
+
+**What it is.** Full-text search of the Snake River Echoes PDFs, built into
+the series index page. It will be framed by an `<iframe>` in **LIMB Gallery**,
+BYU-Idaho's portal to its archives and special collections.
+
+**Status.** Spec: `docs/superpowers/specs/2026-11-30-series-search-design.md`
+(the branch holds only this). **Next:** the operator reviews it; then the plan
+(writing-plans), then build.
+
+**Decisions (operator, 2026-11-30).**
+- **Approach A:** a gzipped page-text file beside `index.html`, searched in
+  the browser. No server.
+- **Results:** a page plus a snippet, linking to `…/file.pdf#page=N`. Whether
+  `#page` survives openEQUELLA's redirect is still to be checked live.
+- **Filters:** volume and year ranges.
+- **Updates:** on demand from "Build an index page", which gains "Add
+  full-text search" and asks for the PDF folder.
+- **Phase 2** is subjects: model-suggested free terms, approved by staff,
+  written to each volume's openEQUELLA record. It gets its own spec later.
+
+**Measured.**
+- The series folder (`Documents\repos\Snake River Echoes\SRE`) holds 103
+  issue PDFs that already carry OCR text. Three issues measured: 24–28 pages,
+  2,500–2,900 characters a page, at most 2 pages without text.
+- So: about 2,700 pages and about 7 MB of text.
+- Why openEQUELLA's own search will not do:
+  - It returns items only (`keywordFoundInAttachment`).
+  - It indexes at most 100,000 characters a file, with Tika and no OCR.
+  - Its API front end sends `Access-Control-Allow-Origin` twice, which
+    browsers reject.
+  - Item pages can be framed (no `X-Frame-Options`).
+
+### Raise with the openEQUELLA administrator
+
+**A signed-out search lists DRAFT items, titles included,** on both sites.
+On content-test that included obituary drafts with names. This was measured
+2026-11-30 with an anonymous `/api/search2`.
 
 ## 2026-11-19 (afternoon)
 
