@@ -19,7 +19,7 @@ import {
   type PublishPlan,
   type PublishTarget,
 } from '../core/publishDrafts.js';
-import { publishQuestion, publishReport } from '../core/publishWords.js';
+import { nothingToPublish, publishQuestion, publishReport } from '../core/publishWords.js';
 
 /**
  * Publishing a batch's drafts, main-process side. Like the index build, the
@@ -50,8 +50,9 @@ export function createPublishHandlers(deps: PublishHandlerDeps) {
   return {
     async preview(args: Parameters<OeqApi['publishPreview']>[0]): Promise<PublishPreview> {
       held = null;
+      // Connecting builds a client and asks nothing; the batch is read and its
+      // site checked against this connection's address BEFORE any request.
       const connection = await deps.connect(args.instanceId);
-      // The batch is read and its site checked BEFORE anything is asked of the server.
       let targets: PublishTarget[];
       let collectionUuid: string;
       if ('recordPaths' in args.source) {
@@ -87,22 +88,13 @@ export function createPublishHandlers(deps: PublishHandlerDeps) {
       const id = newId();
       held = { id, instanceId: args.instanceId, plan };
       const includesIndex = plan.drafts.some((t) => t.uuid === indexUuid);
+      const none = plan.drafts.length === 0;
       return {
         publishId: id,
         drafts: plan.drafts.length,
-        already: plan.already.length,
-        leftAlone: plan.leftAlone.map((t) => ({ label: t.label, status: t.status })),
         includesIndex,
-        question:
-          plan.drafts.length === 0
-            ? null
-            : publishQuestion({
-                site: args.siteName,
-                drafts: plan.drafts,
-                already: plan.already,
-                leftAlone: plan.leftAlone,
-                indexItem: includesIndex,
-              }),
+        question: none ? null : publishQuestion({ site: args.siteName, ...plan, indexItem: includesIndex }),
+        nothing: none ? nothingToPublish(plan) : null,
       };
     },
 
@@ -115,8 +107,7 @@ export function createPublishHandlers(deps: PublishHandlerDeps) {
       held = null;
       const connection = await deps.connect(instanceId);
       assertNotGuest(await connection.client.currentUser(), 'Sign in to this site again, then publish.');
-      const outcome = await publishDrafts(connection.client, plan.drafts);
-      return { lines: publishReport(outcome), failed: outcome.notPublished.length > 0 };
+      return publishReport(await publishDrafts(connection.client, plan.drafts), plan.unreadable);
     },
   };
 }

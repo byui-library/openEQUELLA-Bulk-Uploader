@@ -126,3 +126,46 @@ describe('oeq-upload publish', () => {
     expect(mock.state.issuedTokens).toEqual([]);
   });
 });
+
+describe('oeq-upload publish: an item it could not read', () => {
+  let mock: MockServer;
+  let dir: string;
+  beforeEach(async () => {
+    mock = await startMockServer();
+    dir = await mkdtemp(join(tmpdir(), 'oeq-cli-publish-u-'));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await mock.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /**
+   * The review finding: with every status unreadable (an expired session, a
+   * 403), "No drafts to publish" and exit 0 told a script the batch was
+   * handled when nothing had been looked at.
+   */
+  it('exits 1, never 0, when nothing could be read', async () => {
+    const path = join(dir, 'b.oeq.index.json');
+    await writeJsonAtomic(path, {
+      kind: 'oeq-batch-record',
+      version: 1,
+      savedAt: '2026-11-20T09:00:00.000Z',
+      baseUrl: mock.url,
+      collectionUuid: 'c1',
+      items: [{ row: 2, uuid: 'gone', version: 1, title: '', label: 'FQ_gone.pdf', state: 'draft', files: [] }],
+      leftOut: [],
+    } satisfies BatchRecord);
+    const env = {
+      OEQ_BASE_URL: mock.url,
+      OEQ_AUTH_MODE: 'client_credentials',
+      OEQ_CLIENT_ID: 'good-id',
+      OEQ_CLIENT_SECRET: 'secret',
+      OEQ_COLLECTION_UUID: 'c1',
+    };
+    expect(await publishAction({ fromRecord: [path], yes: true }, env)).toBe(1);
+    expect(mock.state.submits).toEqual([]);
+  });
+});

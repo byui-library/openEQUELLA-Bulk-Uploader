@@ -67,7 +67,7 @@ export function pastBatchMarkup(past: PastBatch, s: PublishState): string {
       </p>
       <div class="button-row">
         <button id="publish-past-run" type="button" ${s.busy ? 'disabled' : ''}>Check and publish&hellip;</button>
-        <button id="publish-past-close" type="button" class="secondary">Close</button>
+        <button id="publish-past-close" type="button" class="secondary" ${s.busy ? 'disabled' : ''}>Close</button>
       </div>
       ${publishOutcomeMarkup(s)}
     </fieldset>`;

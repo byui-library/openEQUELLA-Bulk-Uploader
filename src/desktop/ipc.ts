@@ -627,11 +627,14 @@ export type PublishSource = { manifestPath: string } | { recordPaths: string[] }
 export interface PublishPreview {
   publishId: string;
   drafts: number;
-  already: number;
-  leftAlone: { label: string; status: string }[];
   includesIndex: boolean;
   /** The one confirm, from core/publishWords.ts; null when there is no draft to publish. */
   question: string | null;
+  /**
+   * When there is no draft: why, as one line, and whether that is a FAILURE
+   * (an item could not be read, so nobody checked it). Null when there are drafts.
+   */
+  nothing: { line: string; failed: boolean } | null;
 }
 
 export interface PublishRunResult {

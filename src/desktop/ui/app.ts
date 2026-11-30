@@ -408,14 +408,7 @@ async function runPublish(source: PublishSource, templateId?: string): Promise<v
       ...(templateId !== undefined ? { templateId } : {}),
     });
     if (preview.question === null) {
-      const alone = preview.leftAlone.map((l) => `${l.label}: ${l.status}`).join('; ');
-      done({
-        lines: [
-          `No drafts to publish: ${preview.already} already published` +
-            (preview.leftAlone.length > 0 ? `, ${preview.leftAlone.length} left alone (${alone})` : '') +
-            '.',
-        ],
-      });
+      done({ lines: [preview.nothing?.line ?? 'No drafts to publish.'], failed: preview.nothing?.failed ?? false });
       return;
     }
     if (!window.confirm(preview.question)) {
@@ -542,6 +535,8 @@ function render(): void {
           if (past !== null) void runPublish({ recordPaths: past.records }, past.templateId || undefined);
         },
         onPublishPastClose: () => {
+          // Not mid-publish: the question and the result belong to this panel.
+          if (state.publish.busy) return;
           state.publishPast = null;
           state.publish = idlePublish();
           render();
@@ -2106,6 +2101,9 @@ async function handleUpload(): Promise<void> {
     state.runReport = null;
     state.interruptedEntries = [];
     state.resultsError = null;
+    // A publish shown earlier -- a past batch's, from Choose -- is not this run's.
+    state.publish = idlePublish();
+    state.publishPast = null;
     state.screen = nextScreen('confirm', { type: 'uploadStarted' });
     render();
 
@@ -2226,6 +2224,8 @@ async function handleRetryFailed(): Promise<void> {
   const manifestPath = state.reviewPlan.manifestPath;
   state.retrying = true;
   state.resultsError = null;
+  // A retry can make new drafts: an earlier "Live now" describes the batch as it was.
+  state.publish = idlePublish();
   render();
   try {
     await window.oeq.retryFailed(manifestPath);

@@ -41,8 +41,10 @@ describe('planPublish', () => {
       ['l1', 'live'],
       ['m1', 'moderating'],
     ]);
-    expect(plan.leftAlone.map((t) => t.uuid)).toEqual(['x1', 'a1', 'gone']);
-    expect(plan.leftAlone[2]!.status).toMatch(/^could not be read/);
+    expect(plan.leftAlone.map((t) => t.uuid)).toEqual(['x1', 'a1']);
+    // Kept apart: an unread item is a failure, never "nothing to publish".
+    expect(plan.unreadable.map((t) => t.uuid)).toEqual(['gone']);
+    expect(plan.unreadable[0]!.status).toMatch(/^could not be read/);
     // Reading changes nothing.
     expect(mock.state.submits).toEqual([]);
   });

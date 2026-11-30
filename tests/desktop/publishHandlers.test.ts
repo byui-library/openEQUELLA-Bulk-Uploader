@@ -85,9 +85,10 @@ describe('publish, desktop side', () => {
       siteName: 'Sandbox',
       source: { recordPaths: [await recordFile(['d1', 'l1', 'x1'])] },
     });
-    expect(preview).toMatchObject({ publishId: 'p1', drafts: 1, already: 1, includesIndex: false });
-    expect(preview.leftAlone).toEqual([{ label: 'FQ_x1.pdf', status: 'deleted' }]);
+    expect(preview).toMatchObject({ publishId: 'p1', drafts: 1, includesIndex: false, nothing: null });
     expect(preview.question).toMatch(/^Publish 1 draft on Sandbox\?/);
+    expect(preview.question).toContain('1 is already published and left as it is.');
+    expect(preview.question).toContain('FQ_x1.pdf (deleted)');
     expect(mock.state.submits).toEqual([]);
 
     const result = await h.run({ publishId: 'p1' });
@@ -113,7 +114,23 @@ describe('publish, desktop side', () => {
       siteName: 'Sandbox',
       source: { recordPaths: [await recordFile(['l1'])] },
     });
-    expect(preview).toMatchObject({ drafts: 0, already: 1, question: null });
+    expect(preview).toMatchObject({
+      drafts: 0,
+      question: null,
+      nothing: { line: 'No drafts to publish: 1 already published.', failed: false },
+    });
+  });
+
+  it('calls an item it could not read a FAILURE, never "nothing to publish"', async () => {
+    // 'gone' is in the record but not on the server: its status cannot be read.
+    const preview = await handlers().preview({
+      instanceId: 'site',
+      siteName: 'Sandbox',
+      source: { recordPaths: [await recordFile(['gone'])] },
+    });
+    expect(preview.question).toBeNull();
+    expect(preview.nothing?.failed).toBe(true);
+    expect(preview.nothing?.line).toMatch(/1 could not be read/);
   });
 
   it('refuses a batch of another site before any request', async () => {

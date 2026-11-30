@@ -22,11 +22,17 @@ const list = (items: readonly (Named & { status: string })[]) =>
   items.map((i) => `${i.label} (${i.status})`).join('; ');
 
 export function publishQuestion(p: {
-  /** The site's label and address, e.g. "Production (https://content.example.edu)". */
+  /**
+   * The site as the surface knows it: the desktop has the operator's label
+   * and the address ("Production (https://content.example.edu)"), the CLI
+   * only the configured address. The rest of the question is one copy.
+   */
   site: string;
   drafts: readonly Named[];
   already: readonly Named[];
   leftAlone: readonly (Named & { status: string })[];
+  /** Items whose status could not be read: named, never touched. */
+  unreadable: readonly (Named & { status: string })[];
   /** Whether the series index item is among `drafts`, named on its own. */
   indexItem: boolean;
 }): string {
@@ -39,14 +45,57 @@ export function publishQuestion(p: {
     `Publish ${what} on ${p.site}?`,
     'They become public immediately if the collection has no moderation step, or go into moderation if it has one.',
   ];
-  if (p.already.length > 0) parts.push(`${count(p.already.length, 'already published is', 'already published are')} skipped.`);
+  if (p.already.length > 0) {
+    const one = p.already.length === 1;
+    parts.push(`${count(p.already.length, 'is', 'are')} already published and left as ${one ? 'it is' : 'they are'}.`);
+  }
   if (p.leftAlone.length > 0) {
     parts.push(`${count(p.leftAlone.length, 'is', 'are')} left alone: ${list(p.leftAlone)}.`);
+  }
+  if (p.unreadable.length > 0) {
+    parts.push(`${p.unreadable.length} could not be read and will not be touched: ${list(p.unreadable)}.`);
   }
   return parts.join(' ');
 }
 
-export function publishReport(o: {
+/**
+ * Why nothing will be published, when no item is a draft -- and a FAILURE
+ * when any item could not be read: nobody looked at those, so "nothing to
+ * publish" would be a claim about items nobody checked.
+ */
+export function nothingToPublish(p: {
+  already: readonly unknown[];
+  leftAlone: readonly (Named & { status: string })[];
+  unreadable: readonly (Named & { status: string })[];
+}): { line: string; failed: boolean } {
+  const parts = [`No drafts to publish: ${p.already.length} already published`];
+  if (p.leftAlone.length > 0) parts.push(`${p.leftAlone.length} left alone (${list(p.leftAlone)})`);
+  if (p.unreadable.length > 0) parts.push(`${p.unreadable.length} could not be read (${list(p.unreadable)})`);
+  return { line: `${parts.join(', ')}.`, failed: p.unreadable.length > 0 };
+}
+
+/**
+ * What each item IS after the run, and whether that is a failure: anything
+ * not published, or any item that could not be read beforehand (`unreadable`,
+ * from the plan -- never checked, so never reported as handled).
+ */
+export function publishReport(
+  o: {
+    live: readonly Named[];
+    moderating: readonly Named[];
+    notPublished: readonly (Named & { status: string; error?: string })[];
+  },
+  unreadable: readonly (Named & { status: string })[] = [],
+): { lines: string[]; failed: boolean } {
+  const lines = outcomeLines(o);
+  if (unreadable.length > 0) lines.push(`Not checked: ${unreadable.length} could not be read -- ${list(unreadable)}.`);
+  return {
+    lines: lines.length > 0 ? lines : ['Nothing was published.'],
+    failed: o.notPublished.length > 0 || unreadable.length > 0,
+  };
+}
+
+function outcomeLines(o: {
   live: readonly Named[];
   moderating: readonly Named[];
   notPublished: readonly (Named & { status: string; error?: string })[];
@@ -64,5 +113,5 @@ export function publishReport(o: {
       .join('; ');
     lines.push(`Not published: ${o.notPublished.length} -- ${each}.`);
   }
-  return lines.length > 0 ? lines : ['Nothing was published.'];
+  return lines;
 }

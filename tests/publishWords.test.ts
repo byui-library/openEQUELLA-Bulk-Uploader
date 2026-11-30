@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { publishQuestion, publishReport } from '../src/core/publishWords.js';
+import { nothingToPublish, publishQuestion, publishReport } from '../src/core/publishWords.js';
 
 const t = (uuid: string, label = `FQ_${uuid}.pdf`) => ({ uuid, version: 1, label });
 
@@ -9,6 +9,7 @@ describe('publishQuestion', () => {
     drafts: [t('a'), t('b')],
     already: [{ ...t('c'), status: 'live' }],
     leftAlone: [{ ...t('d'), status: 'deleted' }],
+    unreadable: [],
     indexItem: false,
   };
 
@@ -19,10 +20,19 @@ describe('publishQuestion', () => {
     expect(q).toMatch(/into moderation if it has one/);
   });
 
-  it('says what is left alone, and why', () => {
+  it('says what is left alone, and why, in plain English', () => {
     const q = publishQuestion(base);
-    expect(q).toContain('1 already published is skipped.');
+    expect(q).toContain('1 is already published and left as it is.');
     expect(q).toContain('1 is left alone: FQ_d.pdf (deleted).');
+    expect(publishQuestion({ ...base, already: [base.already[0]!, { ...t('e'), status: 'live' }] })).toContain(
+      '2 are already published and left as they are.',
+    );
+  });
+
+  it('names what could not be read, and that it will not be touched', () => {
+    expect(publishQuestion({ ...base, unreadable: [{ ...t('u'), status: 'could not be read (403)' }] })).toContain(
+      '1 could not be read and will not be touched: FQ_u.pdf (could not be read (403)).',
+    );
   });
 
   it('names the series index item when it is included', () => {
@@ -42,19 +52,48 @@ describe('publishQuestion', () => {
 
 describe('publishReport', () => {
   it('says what each item IS now, naming every one that was not published', () => {
-    const lines = publishReport({
-      live: [t('a'), t('b')],
-      moderating: [t('c')],
-      notPublished: [{ ...t('d'), status: 'draft', error: 'openEQUELLA said: 500' }],
+    expect(
+      publishReport({
+        live: [t('a'), t('b')],
+        moderating: [t('c')],
+        notPublished: [{ ...t('d'), status: 'draft', error: 'openEQUELLA said: 500' }],
+      }),
+    ).toEqual({
+      lines: [
+        'Live now: 2.',
+        'In moderation: 1 (the collection has a moderation step; they go live when approved).',
+        'Not published: 1 -- FQ_d.pdf: still draft (openEQUELLA said: 500).',
+      ],
+      failed: true,
     });
-    expect(lines).toEqual([
-      'Live now: 2.',
-      'In moderation: 1 (the collection has a moderation step; they go live when approved).',
-      'Not published: 1 -- FQ_d.pdf: still draft (openEQUELLA said: 500).',
-    ]);
+  });
+
+  it('is a failure when an item could not be read beforehand, even if every draft went live', () => {
+    const r = publishReport({ live: [t('a')], moderating: [], notPublished: [] }, [{ ...t('u'), status: 'could not be read (403)' }]);
+    expect(r.failed).toBe(true);
+    expect(r.lines).toContain('Not checked: 1 could not be read -- FQ_u.pdf (could not be read (403)).');
+  });
+
+  it('is not a failure when everything went live', () => {
+    expect(publishReport({ live: [t('a')], moderating: [], notPublished: [] })).toEqual({ lines: ['Live now: 1.'], failed: false });
   });
 
   it('says plainly when there was nothing to publish', () => {
-    expect(publishReport({ live: [], moderating: [], notPublished: [] })).toEqual(['Nothing was published.']);
+    expect(publishReport({ live: [], moderating: [], notPublished: [] }).lines).toEqual(['Nothing was published.']);
+  });
+});
+
+describe('nothingToPublish', () => {
+  it('explains, and is not a failure, when every item was read', () => {
+    expect(nothingToPublish({ already: [1, 2], leftAlone: [{ label: 'FQ_d.pdf', status: 'deleted' }], unreadable: [] })).toEqual({
+      line: 'No drafts to publish: 2 already published, 1 left alone (FQ_d.pdf (deleted)).',
+      failed: false,
+    });
+  });
+
+  it('is a FAILURE when any item could not be read: nobody checked it', () => {
+    const r = nothingToPublish({ already: [], leftAlone: [], unreadable: [{ label: 'FQ_u.pdf', status: 'could not be read (403)' }] });
+    expect(r.failed).toBe(true);
+    expect(r.line).toContain('1 could not be read');
   });
 });

@@ -38,8 +38,15 @@ export interface PublishPlan {
   drafts: PublishTarget[];
   /** Live, or on their way (moderating, review): skipped. */
   already: StatusedTarget[];
-  /** Withdrawn, or unreadable: never touched. */
+  /** Withdrawn (deleted, archived, ...): never touched. */
   leftAlone: StatusedTarget[];
+  /**
+   * Could not be read: never touched, and ALWAYS A FAILURE. Kept apart from
+   * `leftAlone` because "nothing to publish" said over items nobody looked at
+   * is a check reporting success without running -- an expired session or a
+   * 403 on every item would otherwise read as a batch already handled.
+   */
+  unreadable: StatusedTarget[];
 }
 
 export interface PublishOutcome {
@@ -101,13 +108,13 @@ export async function planPublish(
   client: Pick<OeqClient, 'getItemStatus'>,
   targets: readonly PublishTarget[],
 ): Promise<PublishPlan> {
-  const plan: PublishPlan = { drafts: [], already: [], leftAlone: [] };
+  const plan: PublishPlan = { drafts: [], already: [], leftAlone: [], unreadable: [] };
   for (const t of targets) {
     let status: string;
     try {
       status = await client.getItemStatus(t.uuid, t.version);
     } catch (err) {
-      plan.leftAlone.push({ ...t, status: `could not be read (${describeReason(err)})` });
+      plan.unreadable.push({ ...t, status: `could not be read (${describeReason(err)})` });
       continue;
     }
     if (status === 'draft') plan.drafts.push(t);

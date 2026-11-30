@@ -17,7 +17,7 @@ import {
   targetsFromRecord,
   type PublishTarget,
 } from '../core/publishDrafts.js';
-import { publishQuestion, publishReport } from '../core/publishWords.js';
+import { nothingToPublish, publishQuestion, publishReport } from '../core/publishWords.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -109,30 +109,19 @@ export async function publishAction(o: PublishCliOptions, env: Env = process.env
   // Named in the question only when it is itself a draft about to be published.
   const includesIndex = plan.drafts.some((t) => t.uuid === indexUuid);
   if (plan.drafts.length === 0) {
-    console.log(
-      `No drafts to publish: ${plan.already.length} already published, ${plan.leftAlone.length} left alone` +
-        (plan.leftAlone.length > 0 ? ` (${plan.leftAlone.map((t) => `${t.label}: ${t.status}`).join('; ')})` : '') +
-        '.',
-    );
-    return 0;
+    const nothing = nothingToPublish(plan);
+    (nothing.failed ? console.error : console.log)(nothing.line);
+    return nothing.failed ? 1 : 0;
   }
 
-  const question = publishQuestion({
-    site: cfg.baseUrl,
-    drafts: plan.drafts,
-    already: plan.already,
-    leftAlone: plan.leftAlone,
-    indexItem: includesIndex,
-  });
+  const question = publishQuestion({ site: cfg.baseUrl, ...plan, indexItem: includesIndex });
   const agreed = o.yes === true ? true : await (deps.confirm ?? askOnTerminal)(question);
   if (!agreed) {
     console.log('Nothing was published.');
     return 0;
   }
 
-  const outcome = await publishDrafts(client, plan.drafts);
-  const lines = publishReport(outcome);
-  const failed = outcome.notPublished.length > 0;
-  for (const line of lines) (failed && line.startsWith('Not published') ? console.error : console.log)(line);
+  const { lines, failed } = publishReport(await publishDrafts(client, plan.drafts), plan.unreadable);
+  for (const line of lines) (/^Not (published|checked)/.test(line) ? console.error : console.log)(line);
   return failed ? 1 : 0;
 }
