@@ -61,6 +61,12 @@ series index item the same way the index build does (`findExistingIndex`),
 and offers it as one more line in the same confirm. It is never published on
 its own initiative.
 
+Its identifier comes from a template's `index` section, so it can only be
+found where a template is given. That means `publish --template` on the CLI
+and the "Publish a past batch…" flow on the desktop, which asks for one.
+Results publishes the batch's own drafts only. (Adjusted while planning,
+2026-11-30.)
+
 ## Surfaces
 
 - **CLI:** `oeq-upload publish --from-record <file>` or `--manifest <file>`,
