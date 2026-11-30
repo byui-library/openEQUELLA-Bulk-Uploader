@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { OeqClient } from '../src/core/client.js';
 import { OAuthClientCredentials } from '../src/core/auth.js';
 import {
+  findIndexTarget,
   planPublish,
   publishDrafts,
   targetsFromManifest,
@@ -117,5 +118,52 @@ describe('targets', () => {
       entries: [entry({ status: 'created', itemUuid: 'u1', itemVersion: 1 }), entry({ rowNumber: 3, status: 'failed' })],
     } as unknown as Manifest;
     expect(targetsFromManifest(manifest)).toEqual([{ uuid: 'u1', version: 1, label: 'FQ_1971_Vol1_No1.pdf' }]);
+  });
+});
+
+describe('findIndexTarget', () => {
+  const profile = {
+    index: {
+      columns: [
+        { path: 'DC/title', value: 'Fernbrook Quarterly: an index' },
+        { path: 'DC/description', value: 'Every volume.' },
+        { path: 'DC/identifier', value: 'FQ_index' },
+      ],
+    },
+  } as unknown as Parameters<typeof findIndexTarget>[2];
+  const schema = {
+    titleHeader: 'DC/title',
+    descriptionHeader: 'DC/description',
+    paths: new Set(['DC/title', 'DC/description', 'DC/identifier']),
+  };
+  const finding = (...statuses: string[]) => ({
+    asked: [] as string[],
+    async findByField(_c: string, path: string, value: string) {
+      this.asked.push(`${path}=${value}`);
+      return statuses.map((status, i) => ({ uuid: `idx${i}`, version: 2, status, name: `idx${i}`, attachments: [] }));
+    },
+  });
+
+  it("finds the index item by the template's identifier", async () => {
+    const client = finding('draft');
+    expect(await findIndexTarget(client, 'c1', profile, schema)).toEqual({
+      uuid: 'idx0',
+      version: 2,
+      label: 'the series index item',
+    });
+    expect(client.asked).toEqual(['DC/identifier=FQ_index']);
+  });
+
+  it('is null when there is none, or only a deleted one', async () => {
+    expect(await findIndexTarget(finding(), 'c1', profile, schema)).toBeNull();
+    expect(await findIndexTarget(finding('deleted'), 'c1', profile, schema)).toBeNull();
+  });
+
+  it('refuses two, rather than publish a guess', async () => {
+    await expect(findIndexTarget(finding('draft', 'draft'), 'c1', profile, schema)).rejects.toThrow(/2 items carry/);
+  });
+
+  it('refuses a template with no index section', async () => {
+    await expect(findIndexTarget(finding('draft'), 'c1', {}, schema)).rejects.toThrow(/no index section/);
   });
 });

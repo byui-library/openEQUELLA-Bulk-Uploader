@@ -1,7 +1,11 @@
 // src/core/publishDrafts.ts
 import type { OeqClient } from './client.js';
 import { describeReason } from './errorReason.js';
+import { ValidationError } from './errors.js';
+import type { Profile } from './extract/types.js';
 import type { BatchRecord } from './seriesIndex/batchRecord.js';
+import { findExistingIndex, type IndexClient } from './seriesIndex/publish.js';
+import { indexRecord, type IndexSchema } from './seriesIndex/record.js';
 import { rowLabel, type Manifest } from './types.js';
 
 /**
@@ -58,6 +62,38 @@ export function targetsFromManifest(manifest: Manifest): PublishTarget[] {
   return manifest.entries.flatMap((e) =>
     e.itemUuid ? [{ uuid: e.itemUuid, version: e.itemVersion ?? 1, label: rowLabel(e) }] : [],
   );
+}
+
+export const INDEX_ITEM_LABEL = 'the series index item';
+
+/**
+ * The series index item, found the way the index build finds it: by the
+ * identifier the template's `index` section gives it. It is not in any batch
+ * -- it was built afterwards -- so this is the only way to include it.
+ *
+ * Null when there is none to find. Two items carrying one identifier is
+ * refused, as the index upload refuses it: publishing a guess is no better
+ * than updating one.
+ */
+export async function findIndexTarget(
+  client: Pick<IndexClient, 'findByField'>,
+  collectionUuid: string,
+  profile: Pick<Profile, 'index'>,
+  schema: IndexSchema,
+): Promise<PublishTarget | null> {
+  if (profile.index === undefined) {
+    throw new ValidationError('This template has no index section, so it names no series index item.');
+  }
+  const existing = await findExistingIndex(client, collectionUuid, indexRecord(profile.index, schema));
+  if (existing.kind === 'one') return { uuid: existing.uuid, version: existing.version, label: INDEX_ITEM_LABEL };
+  if (existing.kind === 'many') {
+    throw new ValidationError(
+      `${existing.items.length} items carry this series index's identifier ` +
+        `(${existing.items.map((i) => i.name).join(', ')}), so which one to publish is a guess. ` +
+        'Remove the extra ones in openEQUELLA first.',
+    );
+  }
+  return null;
 }
 
 /** Each target's CURRENT status, read one at a time. Changes nothing. */
