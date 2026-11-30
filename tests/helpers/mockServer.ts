@@ -223,6 +223,15 @@ export interface MockState {
   }[];
   /** Every `PUT /api/item/{uuid}/{version}` received: the body and its staging area. */
   edits: { uuid: string; version: number; staging: string; filePresent: boolean; bean: Record<string, unknown> }[];
+  /** Every `POST /api/item/{uuid}/{version}/action/submit` received, with its query string. */
+  submits: { uuid: string; version: number; query: string }[];
+  /**
+   * What a submitted draft becomes: `live` in a collection with no
+   * moderation workflow, `moderating` in one with a workflow.
+   */
+  submitBecomes: string;
+  /** Uuids whose submit is refused with a 500, as a server fault. */
+  failSubmitFor: Set<string>;
   /**
    * The xpath this mock instance's schema declares as the item name. A `where`
    * clause naming any other path matches nothing, which is what a real
@@ -304,6 +313,9 @@ export async function startMockServer(): Promise<MockServer> {
     existingItems: [],
     collectionItems: [],
     edits: [],
+    submits: [],
+    submitBecomes: 'live',
+    failSubmitFor: new Set(),
     titlePath: 'MWDL/title',
     searchUrls: [],
     collectionUrls: [],
@@ -408,6 +420,25 @@ export async function startMockServer(): Promise<MockServer> {
       if (stagingDelete && req.method === 'DELETE') {
         state.stagingAreas.delete(stagingDelete[1]!);
         return send(res, 204, '');
+      }
+
+      // A draft is SUBMITTED; "Make live" is reactivate, which openEQUELLA
+      // refuses for anything but an archived item (production, 2026-11-30:
+      // "The item is required to be in one of [archived] for this operation").
+      // Submit refuses a non-draft the same way, naming [draft].
+      const submitAt = /^\/api\/item\/([^/]+)\/(\d+)\/action\/submit\/?$/.exec(path);
+      if (submitAt && req.method === 'POST') {
+        const uuid = submitAt[1]!;
+        const version = Number(submitAt[2]);
+        state.submits.push({ uuid, version, query: url.search });
+        const found = state.collectionItems.find((i) => i.uuid === uuid && i.version === version);
+        if (!found) return send(res, 404, { error: 'not found' });
+        if (state.failSubmitFor.has(uuid)) return send(res, 500, { error: 'Internal Server Error' });
+        if (found.status !== 'draft') {
+          return send(res, 400, { error: 'The item is required to be in one of [draft] for this operation' });
+        }
+        found.status = state.submitBecomes;
+        return send(res, 200, '');
       }
 
       const itemAt = /^\/api\/item\/([^/]+)\/(\d+)\/?$/.exec(path);
