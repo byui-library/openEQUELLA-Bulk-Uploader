@@ -600,6 +600,27 @@ and there is no undo from inside the program. The program cannot tell whether
 your collection is the same, so it assumes it is. If nobody told you to
 publish, choose Draft.
 
+### Publishing drafts later
+
+When a draft batch has been checked and is ready to go public:
+
+- **Straight after the upload:** on the Done screen, click **Publish this
+  batch's drafts…**.
+- **Any time later:** on the screen where you choose a collection, click
+  **Publish a past batch…** and pick the batch record saved beside your
+  spreadsheet. It ends in `.index.json`, and is there if you ticked **Keep a
+  record of this batch** on Review. To publish the series index page too,
+  choose its template from the list.
+
+The program checks every item first, then asks you once. The question says
+how many drafts will be published, on which site, and which items it will
+leave alone. Nothing changes until you agree. Afterwards it lists what each
+item is now. Any line it could not complete is shown as a warning.
+
+Do **not** use openEQUELLA's own bulk action **Make live** for drafts. It only
+works on archived items, and fails on every draft with *"The item is required
+to be in one of [archived] for this operation"*.
+
 ## If something goes wrong
 
 - **The SmartScreen warning won't let you past "More info."** Ask your

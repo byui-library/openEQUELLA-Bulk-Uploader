@@ -1,8 +1,56 @@
-# Session handoff — updated 2026-11-19
+# Session handoff — updated 2026-11-30
 
 Read this first.
 
-## RESUME HERE — 2026-11-19 (afternoon)
+## RESUME HERE — 2026-11-30
+
+**Two threads are open.**
+
+**1. Publishing a batch's drafts. It is BUILT and REVIEWED on
+`feature/publish-drafts`, pushed.**
+- Not yet merged or released, and not yet run against a live site.
+- Spec: `docs/superpowers/specs/2026-11-30-publish-drafts-design.md`.
+  Plan: `docs/superpowers/plans/2026-11-30-publish-drafts.md`.
+- Why it exists: the Snake River Echoes series is on production as drafts.
+  The 2026-11-20 run left 39 items, plus the series index item. openEQUELLA's
+  bulk "Make live" fails on drafts (CLAUDE.md, Key domain facts).
+- What happened to it: one code review and a /simplify ran over it, and the
+  findings were fixed. The unreadable-is-a-failure rule is mutation-checked at
+  core, CLI and desktop.
+- Production's batch record: `Documents\repos\Snake River Echoes\extracted
+  Production.content.byui.edu.index.json`, from the batch-record route's first
+  real use. The desktop's `%APPDATA%\oeq-bulk-uploader\job.json` still held
+  that run on 2026-11-30, but the next plan replaces it.
+- Two other drafts that a signed-out search shows are outside the batch.
+  Publishing will not touch them.
+- **Next:**
+  1. Live proof on content-test. This publishes its 36 Snake River Echoes
+     drafts, so **ask the operator first**. Confirm signed out afterwards.
+  2. Production, run by the operator, from the record above, with the Snake
+     River Echoes template so the index item is included. Confirm signed out
+     that a guest sees the volumes live and can open a PDF.
+  3. PR, merge, release.
+
+**2. A full-text search box for LIMB Gallery. The interview is paused**,
+waiting on (1), because the public search needs the items live. Decided so
+far:
+- **Scope:** Snake River Echoes PDFs only. They already have OCR text, so no
+  OCR step; confirm on a sample.
+- **Results:** page number plus snippet. openEQUELLA returns item-level hits
+  only (`keywordFoundInAttachment`), and indexes at most 100,000 characters
+  per file.
+- **Where:** in the series index page, plus an iframe of it in LIMB Gallery.
+  Framing is allowed (no X-Frame-Options), and calling the API directly from
+  the browser would fail on the doubled CORS header.
+- **Updates:** on demand from the Bulk Uploader.
+- **Filters:** volume and year, plus machine-suggested subjects.
+  - Free terms, each approved by staff.
+  - Written to the openEQUELLA record, per volume.
+- **Hosting:** unknown (IT to answer). A static, client-side index fits the
+  series' size.
+- **Next question:** none blocking. Resume with approaches, then the design.
+
+## 2026-11-19 (afternoon)
 
 **Add / remove sites** is MERGED to `main` (PR #22, merge `05620eb`) and
 RELEASED as **v1.5.0** (2026-11-19); the branch is deleted. Spec
