@@ -366,6 +366,8 @@ async function handleIndexFromRecords(): Promise<void> {
 
 /** Choose's "Publish a past batch…": pick its records, then offer the index templates. */
 async function handlePublishPast(): Promise<void> {
+  // Not over a publish that is running: its result belongs to the panel it started in.
+  if (state.pastPublish?.publish.busy) return;
   let paths: string[];
   try {
     paths = await window.oeq.chooseIndexRecords();
@@ -399,9 +401,16 @@ function publishState(slot: PublishSlot): PublishState | null {
   return slot === 'results' ? state.publish : (state.pastPublish?.publish ?? null);
 }
 
-function setPublishState(slot: PublishSlot, next: PublishState): void {
+/**
+ * `records` names the past-batch panel a publish started in: its result is
+ * written only while that same panel is open, never into one opened since on
+ * other records. (Its `records` array survives every update of the panel.)
+ */
+function setPublishState(slot: PublishSlot, next: PublishState, records?: readonly string[]): void {
   if (slot === 'results') state.publish = next;
-  else if (state.pastPublish !== null) state.pastPublish = { ...state.pastPublish, publish: next };
+  else if (state.pastPublish !== null && (records === undefined || state.pastPublish.past.records === records)) {
+    state.pastPublish = { ...state.pastPublish, publish: next };
+  } else return;
   render();
 }
 
@@ -415,8 +424,9 @@ async function runPublish(slot: PublishSlot, source: PublishSource, templateId?:
   // Not open, or already running.
   if (publishState(slot)?.busy !== false) return;
   const site = currentInstance();
-  setPublishState(slot, { ...idlePublish(), busy: true });
-  const done = (patch: Partial<PublishState>) => setPublishState(slot, { ...idlePublish(), ...patch });
+  const records = slot === 'past' ? state.pastPublish?.past.records : undefined;
+  setPublishState(slot, { ...idlePublish(), busy: true }, records);
+  const done = (patch: Partial<PublishState>) => setPublishState(slot, { ...idlePublish(), ...patch }, records);
   try {
     const preview = await window.oeq.publishPreview({
       instanceId: state.instanceId,
