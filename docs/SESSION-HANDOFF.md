@@ -2,7 +2,34 @@
 
 Read this first.
 
-## RESUME HERE — 2026-12-01
+## RESUME HERE — 2026-12-01 (end of day)
+
+**Nothing is open.** `main` is at v1.7.1, no branch or PR is open, and the
+working tree is clean.
+
+**Snake River Echoes is public with full-text search, as of v1.7.1.**
+- The operator rebuilt the production index with v1.7.1, and phrase search
+  worked for them.
+- Verified signed out (guest) the same day:
+  - a search for “Teton Dam”, typed with CURLY quotes, gives "98 pages in 36
+    issues", first Vol 5 Issue 2 (1976), page 4;
+  - result links carry `target=_blank` and `rel=noopener`, and read
+    "page 4 (opens in a new tab)" to a screen reader;
+  - the quote tip shows.
+- **The email to the LIMB Gallery administrator is drafted** (the iframe
+  snippet, the sandbox note, the CSP note, and the "Teton Dam" check). The
+  operator sends it. It is not in the repository: it names the production
+  item and that is all, but it is the operator's correspondence.
+
+**Waiting on the operator, nothing on the code:**
+- LIMB Gallery embedding the iframe. If they report a problem, start with a
+  `sandbox` attribute or a CSP `frame-src`.
+- Optionally, deleting "TEST UPLOAD - safe to delete" in Special Collections
+  on content-test.
+- **Phase 2** (staff-approved subjects): its own spec, NOT started. Do not
+  start it unasked.
+- **Optional, offered:** the volume list's own links still open inside the
+  frame. Staff asked about search results only.
 
 **v1.7.1 — staff feedback on the live search** (PR #25, released 2026-12-01).
 The operator rebuilt the production index with search in v1.7.0 and it worked.
@@ -20,8 +47,7 @@ Special Collections staff then asked for two changes, both made:
 - **LIMB Gallery:** if their iframe ever gets a `sandbox` attribute it needs
   `allow-popups allow-popups-to-escape-sandbox`, or result links do nothing.
   The snippet sent has no sandbox.
-- **Next, by the operator:** install v1.7.1 and rebuild the production index
-  exactly as in steps 2–6 below. The embed snippet does not change.
+- **DONE:** the operator installed v1.7.1 and rebuilt the production index.
 
 **Publishing drafts is DONE.**
 - Merged (PR #23) and released as **v1.6.0**; the branch is deleted.
@@ -51,7 +77,7 @@ the branch is deleted.
 - **One CI flake:** `tests/extract/cli-extract.test.ts` "writes a CSV…" timed
   out at 20 s on one runner. Its rerun passed, and so did the other run of the
   same commit. Untouched by this change. Worth a longer timeout if it recurs.
-- **Next, by the operator:**
+- **DONE (with v1.7.0, then again with v1.7.1). Kept as the rebuild recipe:**
   1. Install v1.7.0.
   2. Sign in to production. On Choose, click **Build an index from saved
      batch records…** and pick
