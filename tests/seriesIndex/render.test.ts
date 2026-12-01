@@ -35,6 +35,7 @@ describe('renderIndex with full-text search', () => {
     // The browser half of the script cannot run under Node; checked by hand in Chrome.
     expect(INDEX_JS).toContain("a.target = '_blank';");
     expect(INDEX_JS).toContain("a.rel = 'noopener';");
+    expect(INDEX_JS).toContain("' (opens in a new tab)'");
   });
   it('tells the reader to quote a topic, tied to the box for screen readers', () => {
     expect(INDEX_JS).toMatch(/Tip: put a topic in quotes/);

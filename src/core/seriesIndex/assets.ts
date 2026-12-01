@@ -35,6 +35,7 @@ section { border-top: 1px solid var(--rule); }
 .search-results h3 { font-size: 1rem; margin: 1rem 0 0.25rem; }
 .search-results li { margin: 0.25rem 0; }
 mark { background: var(--mark, #ffe58a); color: inherit; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 `;
 
 export const INDEX_JS = `(function () {
@@ -51,10 +52,15 @@ export const INDEX_JS = `(function () {
 
   // ---- Full-text search: pure functions (tested as shipped) ----
 
-  /** "quoted phrases" apart from loose words, both normalised. Parsed ONCE per search. */
+  /**
+   * "quoted phrases" apart from loose words, both normalised. Parsed ONCE per
+   * search. Curly quotes count: a phone or Word types them, and a reader who
+   * quoted a topic as the tip says must not silently get loose words.
+   */
+  var CURLY_QUOTES = /[“”„‟″]/g;
   function parseQuery(q) {
     var phrases = [];
-    var rest = String(q).replace(/"([^"]*)"/g, function (_, p) {
+    var rest = String(q).replace(CURLY_QUOTES, '"').replace(/"([^"]*)"/g, function (_, p) {
       var n = normalise(p);
       if (n !== '') phrases.push(n);
       return ' ';
@@ -233,8 +239,8 @@ export const INDEX_JS = `(function () {
   // Staff feedback: loose words match a page holding them ANYWHERE, so a
   // topic searched without quotes buries the pages that are about it.
   var tip = el('p', 'note',
-    'Tip: put a topic in quotes to find it as written. "Teton Dam" finds those words together; ' +
-    'Teton Dam without quotes finds every page with both words anywhere on it. ' +
+    'Tip: put a topic in quotes to search for it as a phrase. "county fair" finds those words side by side; ' +
+    'county fair without quotes finds every page with both words anywhere on it. ' +
     'Results open in a new tab, so this list stays here.');
   tip.id = 'search-tip';
   q.input.setAttribute('aria-describedby', 'search-tip');
@@ -312,6 +318,7 @@ export const INDEX_JS = `(function () {
       a.target = '_blank';
       a.rel = 'noopener';
       if (!firstLink) firstLink = a;
+      a.appendChild(el('span', 'sr-only', ' (opens in a new tab)'));
       li.appendChild(a);
       li.appendChild(document.createTextNode(': '));
       snippet(parsed, current.pages[h.at].text, 160).forEach(function (p) {
