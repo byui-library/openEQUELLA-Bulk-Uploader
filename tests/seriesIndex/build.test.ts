@@ -39,11 +39,11 @@ const listing: CollectionItem[] = [
   { uuid: 'idx', version: 1, status: 'live', name: 'Fernbrook index', attachments: [{ type: 'file', filename: 'index.html', uuid: 'h' }] },
 ];
 /** Collection-route tests never read a status; the client still has to offer it. */
-const statusOk = { getItemStatus: async () => 'live' };
+const statusOk = { getLatestItemStatus: async () => 'live' };
 const client = {
   searchCollection: async () => listing,
   findByField: async () => [listing[1]!],
-  getItemStatus: async () => 'live',
+  getLatestItemStatus: async () => 'live',
 };
 const collection = { kind: 'collection' } as const;
 
@@ -77,7 +77,7 @@ describe('buildIndex with full-text search', () => {
       const lines = searchLines(b);
       expect(lines).toContain('Not found in the folder, left out of the search: FQ_1971_Vol1_No1.pdf.');
       expect(lines).toContain(
-        'These volumes are DRAFTS, and their text would be readable by anyone who can open this page: Fernbrook Vol 1.',
+        'These volumes are NOT LIVE, and their text would be readable by anyone who can open this page: Fernbrook Vol 1 (draft).',
       );
       expect(previewLines(b)).toEqual(expect.arrayContaining(lines));
     } finally {
@@ -304,7 +304,7 @@ describe('buildIndex from a batch record', () => {
       throw new Error('the record route must not search the collection');
     },
     findByField: async () => [listing[1]!],
-    getItemStatus: async () => 'live',
+    getLatestItemStatus: async () => 'live',
   };
 
   /**
@@ -317,7 +317,7 @@ describe('buildIndex from a batch record', () => {
     const statuses: Record<string, string> = { v1: 'live' };
     const asked: string[] = [];
     const b = await buildIndex({
-      client: { ...noSearch, getItemStatus: async (uuid: string) => (asked.push(uuid), statuses[uuid] ?? 'live') },
+      client: { ...noSearch, getLatestItemStatus: async (uuid: string) => (asked.push(uuid), statuses[uuid] ?? 'live') },
       baseUrl: 'https://oeq.example.edu',
       collectionUuid: 'c1',
       source: { kind: 'record', record },
@@ -328,33 +328,41 @@ describe('buildIndex from a batch record', () => {
     expect(asked).toContain('v1');
   });
 
-  it('leaves out, and names, an item deleted since the run, or one whose status cannot be read', async () => {
-    const two: BatchRecord = {
-      ...record,
-      items: [
-        record.items[0]!,
-        { row: 6, uuid: 'v2', version: 1, title: 'Fernbrook Vol 2', label: 'FQ_1972_Vol2_No1.pdf', state: 'draft', files: [{ name: 'FQ_1972_Vol2_No1.pdf', attachmentUuid: 'a2' }] },
-      ],
-    };
-    const b = await buildIndex({
-      client: {
-        ...noSearch,
-        getItemStatus: async (uuid: string) => {
-          if (uuid === 'v2') throw new Error('404 not found');
-          return 'deleted';
-        },
-      },
+  const two: BatchRecord = {
+    ...record,
+    items: [
+      record.items[0]!,
+      { row: 6, uuid: 'v2', version: 1, title: 'Fernbrook Vol 2', label: 'FQ_1972_Vol2_No1.pdf', state: 'draft', files: [{ name: 'FQ_1972_Vol2_No1.pdf', attachmentUuid: 'a2' }] },
+    ],
+  };
+  const fromTwo = (getLatestItemStatus: (uuid: string) => Promise<string>) =>
+    buildIndex({
+      client: { ...noSearch, getLatestItemStatus },
       baseUrl: 'https://oeq.example.edu',
       collectionUuid: 'c1',
       source: { kind: 'record', record: two },
       profile,
       schema,
     });
-    expect(b.index.volumes).toEqual([]);
-    expect(b.index.notInSeries.map((l) => l.reason)).toEqual([
-      'its status is deleted',
-      expect.stringMatching(/^its status is could not be read \(.*404 not found/),
-    ]);
+
+  it('leaves out, and names, an item deleted since the run', async () => {
+    const b = await fromTwo(async (uuid) => (uuid === 'v2' ? 'deleted' : 'live'));
+    expect(b.index.volumes.map((v) => v.group)).toEqual([1]);
+    expect(b.index.notInSeries.map((l) => l.reason)).toEqual(['its status is deleted']);
+  });
+
+  /**
+   * A partial listing builds nothing: a session that expired partway, or a
+   * server fault, must not quietly drop volumes from an index that is then
+   * uploaded over the live one.
+   */
+  it('builds NOTHING when any status cannot be read, naming each', async () => {
+    await expect(
+      fromTwo(async (uuid) => {
+        if (uuid === 'v2') throw new Error('502 bad gateway');
+        return 'live';
+      }),
+    ).rejects.toThrow(/could not say the current status of one item.*FQ_1972_Vol2_No1\.pdf.*502 bad gateway/);
   });
 
   it('builds from the record without searching, leaving out the index item and naming what was not created', async () => {

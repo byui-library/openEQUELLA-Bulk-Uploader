@@ -49,6 +49,10 @@ describe('joinHyphenation', () => {
     expect(joinHyphenation('the irri- gation canal')).toBe('the irrigation canal');
     expect(joinHyphenation('a well-known road')).toBe('a well-known road');
     expect(joinHyphenation('  spaced \n  out  ')).toBe('spaced out');
+    // A suspended hyphen is not a line break: joining it would misquote the page.
+    expect(joinHyphenation('pre- and post-war, nineteenth- or twentieth-century')).toBe(
+      'pre- and post-war, nineteenth- or twentieth-century',
+    );
   });
 });
 
@@ -78,8 +82,8 @@ describe('buildSearchData', () => {
       { group: 1, heading: 'Volume 1', itemUrl: 'https://oeq.example.edu/items/v1/0/', years: { from: 1972, to: 1972 } },
     ]);
     expect(json.issues).toEqual([
-      { volume: 0, label: 'Issue for A1.pdf', fileUrl: 'https://oeq.example.edu/items/u/0/A1.pdf' },
-      { volume: 0, label: 'Issue for A2.pdf', fileUrl: 'https://oeq.example.edu/items/u/0/A2.pdf' },
+      { volume: 0, label: 'Issue for A1.pdf', fileUrl: 'https://oeq.example.edu/items/u/0/A1.pdf', years: { from: 1972, to: 1972 } },
+      { volume: 0, label: 'Issue for A2.pdf', fileUrl: 'https://oeq.example.edu/items/u/0/A2.pdf', years: { from: 1972, to: 1972 } },
     ]);
     expect(json.pages).toEqual([
       { issue: 0, page: 2, text: 'The irrigation canal opened in 1972.' },
@@ -102,9 +106,20 @@ describe('buildSearchData', () => {
     expect(unzip(data).pages).toEqual([]);
   });
 
-  it('names listed volumes that are drafts', async () => {
-    const { report } = await buildSearchData(index([vol(1, [], 'draft'), vol(2, [])]), labels, dir, async () => []);
-    expect(report.draftVolumes).toEqual(['Volume 1']);
+  it('names listed volumes that are not live -- drafts and those awaiting moderation alike', async () => {
+    const { report } = await buildSearchData(
+      index([vol(1, [], 'draft'), vol(2, []), vol(3, [], 'moderating')]),
+      labels,
+      dir,
+      async () => [],
+    );
+    expect(report.notLiveVolumes).toEqual(['Volume 1 (draft)', 'Volume 3 (moderating)']);
+  });
+
+  it("gives each issue its own years, for the page's year filter", async () => {
+    await touch('A1.pdf');
+    const json = unzip((await buildSearchData(index([vol(1, ['A1.pdf'])]), labels, dir, async () => ['Some text on a page.'])).data);
+    expect(json.issues[0].years).toEqual({ from: 1972, to: 1972 });
   });
 
   it("spans a volume's years across its issues, and is null when no issue states one", async () => {

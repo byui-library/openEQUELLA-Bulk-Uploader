@@ -1,4 +1,5 @@
 // src/cli/indexPage.ts
+import { stat } from 'node:fs/promises';
 import { loadConfig, createAuthProvider } from '../core/config.js';
 import { OeqClient } from '../core/client.js';
 import { assertNotGuest } from '../core/identity.js';
@@ -59,6 +60,15 @@ export function checkIndexFlags(o: IndexCliOptions): {
 
 export async function indexAction(o: IndexCliOptions, env: Env = process.env): Promise<number> {
   const flags = checkIndexFlags(o);
+  // Before any I/O over the network: a mistyped folder must not cost a
+  // sign-in and a whole collection search first.
+  if (flags.searchPdfs !== null) {
+    const isFolder = await stat(flags.searchPdfs).then(
+      (s) => s.isDirectory(),
+      () => false,
+    );
+    if (!isFolder) throw new ValidationError(`--search-pdfs: ${flags.searchPdfs} is not a folder that exists.`);
+  }
   const cfg = loadConfig(env);
   // Before signing in: a record of another site is refused without a request.
   // OEQ_SCHEMA_UUID describes the CONFIGURED collection; it is never lent to a record's other one.

@@ -51,7 +51,7 @@ function connect(over: Record<string, unknown> = {}) {
       { uuid: 'v1', version: 1, status: 'draft', name: 'Fernbrook Vol 1', attachments: [{ type: 'file', filename: 'FQ_1971_Vol1_No1.pdf', uuid: 'a' }] },
     ],
     findByField: async () => [],
-    getItemStatus: async () => 'draft',
+    getLatestItemStatus: async () => 'draft',
     createStagingArea: async () => 'stg',
     uploadToStaging: async () => {},
     deleteStagingArea: async () => {},
@@ -81,10 +81,12 @@ describe('index handlers: full-text search', () => {
     await writeFile(join(pdfs, 'FQ_1971_Vol1_No1.pdf'), makePdf({ text: 'The Fernbrook canal opened in the spring of 1971.' }));
     const h = createIndexHandlers({ templatesDir: await templatesDir(), connect: connect().deps, newId: () => 'b1' });
     const p = await h.preview({ instanceId: 'i', templateId: 'with-index', collectionUuid: 'c1', searchPdfs: pdfs });
-    expect(p.search?.failed).toBe(false);
+    // An alert: the one listed volume is a draft, and the page would make its text public.
+    expect(p.search?.failed).toBe(true);
     expect(p.search?.lines[0]).toMatch(/^Full-text search: 1 page from 1 issue, \d+ KB\.$/);
     // The one listed volume is a draft: its text would be public on the page.
-    expect(p.search?.lines.join('\n')).toMatch(/DRAFTS.*Fernbrook Vol 1/);
+    expect(p.search?.lines.join('\n')).toContain('NOT LIVE');
+    expect(p.search?.lines.join('\n')).toContain('Fernbrook Vol 1 (draft)');
     const out = await mkdtemp(join(tmpdir(), 'oeq-out-'));
     const saved = await h.saveFiles({ buildId: 'b1', dir: out, replace: false });
     expect(saved.kind === 'saved' && saved.paths.some((x) => x.endsWith('search-data.json.gz'))).toBe(true);

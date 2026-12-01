@@ -120,25 +120,47 @@ export const INDEX_JS = `(function () {
     return parts;
   }
   /** The pages that match, in the data's (series) order, within the filter. */
+  /** An issue's own years, else its volume's; null when neither states one. */
+  function yearsOf(data, issue) {
+    var is = data.issues[issue];
+    return is.years || data.volumes[is.volume].years || null;
+  }
+  /**
+   * The pages that match, in the data's (series) order, within the filter.
+   * Each hit carries \`at\`, its index in \`data.pages\`, so showing it needs no
+   * second pass over every page. A year bound leaves out a page whose issue
+   * states no year -- \`undated\` counts them, so the page can say so.
+   */
   function search(data, query, filter) {
     var q = parseQuery(query);
     if (isEmpty(q)) return [];
     var f = filter || {};
-    return data.pages.filter(function (p) {
+    var hits = [];
+    data.pages.forEach(function (p, at) {
       var v = data.volumes[data.issues[p.issue].volume];
-      if (f.fromVolume !== undefined && v.group < f.fromVolume) return false;
-      if (f.toVolume !== undefined && v.group > f.toVolume) return false;
-      if (f.fromYear !== undefined && (!v.years || v.years.to < f.fromYear)) return false;
-      if (f.toYear !== undefined && (!v.years || v.years.from > f.toYear)) return false;
-      return pageMatches(q, p.text);
-    }).map(function (p) { return { issue: p.issue, page: p.page }; });
+      if (f.fromVolume !== undefined && v.group < f.fromVolume) return;
+      if (f.toVolume !== undefined && v.group > f.toVolume) return;
+      var y = yearsOf(data, p.issue);
+      if (f.fromYear !== undefined && (!y || y.to < f.fromYear)) return;
+      if (f.toYear !== undefined && (!y || y.from > f.toYear)) return;
+      if (pageMatches(q, p.text)) hits.push({ issue: p.issue, page: p.page, at: at });
+    });
+    return hits;
+  }
+  /** Matching pages a year bound left out because their issue states no year. */
+  function undated(data, query, filter) {
+    var f = filter || {};
+    if (f.fromYear === undefined && f.toYear === undefined) return 0;
+    return search(data, query, { fromVolume: f.fromVolume, toVolume: f.toVolume }).filter(function (h) {
+      return !yearsOf(data, h.issue);
+    }).length;
   }
 
   if (typeof document === 'undefined') {
     if (typeof module !== 'undefined') {
       module.exports = {
         matches: matches, normalise: normalise, parseQuery: parseQuery,
-        pageMatches: pageMatches, snippet: snippet, search: search
+        pageMatches: pageMatches, snippet: snippet, search: search, undated: undated
       };
     }
     return;
@@ -247,10 +269,16 @@ export const INDEX_JS = `(function () {
   var shown = 0;
   var current = null;
   var query = '';
-  function more() {
+  /** The next 50. "fromButton": focus moves to the first new result, never lost to the page. */
+  function more(fromButton) {
+    // The old button first: until it is gone it is the last child, and the
+    // next hit in the same issue would start a second heading for it.
+    var old = form.querySelector('.search-more');
+    if (old) old.parentNode.removeChild(old);
     var next = hits.slice(shown, shown + PAGE_SIZE);
     var lastIssue = shown > 0 ? hits[shown - 1].issue : -1;
     var list = results.lastElementChild && results.lastElementChild.tagName === 'UL' ? results.lastElementChild : null;
+    var firstLink = null;
     next.forEach(function (h) {
       if (h.issue !== lastIssue || !list) {
         var is = current.issues[h.issue];
@@ -262,26 +290,22 @@ export const INDEX_JS = `(function () {
       var li = el('li');
       var a = el('a', '', 'page ' + h.page);
       a.href = current.issues[h.issue].fileUrl + '#page=' + h.page;
+      if (!firstLink) firstLink = a;
       li.appendChild(a);
       li.appendChild(document.createTextNode(': '));
-      var text = '';
-      for (var k = 0; k < current.pages.length; k++) {
-        if (current.pages[k].issue === h.issue && current.pages[k].page === h.page) { text = current.pages[k].text; break; }
-      }
-      snippet(query, text, 160).forEach(function (p) {
+      snippet(query, current.pages[h.at].text, 160).forEach(function (p) {
         li.appendChild(p.mark ? el('mark', '', p.text) : document.createTextNode(p.text));
       });
       list.appendChild(li);
     });
     shown += next.length;
-    var old = form.querySelector('.search-more');
-    if (old) old.parentNode.removeChild(old);
     if (shown < hits.length) {
       var btn = el('button', 'search-more', 'Show more (' + (hits.length - shown) + ' more pages)');
       btn.type = 'button';
-      btn.addEventListener('click', more);
+      btn.addEventListener('click', function () { more(true); });
       results.appendChild(btn);
     }
+    if (fromButton && firstLink) firstLink.focus();
   }
   form.addEventListener('submit', function (e) {
     e.preventDefault();
@@ -294,15 +318,18 @@ export const INDEX_JS = `(function () {
     said.textContent = 'Loading the full text\\u2026';
     load().then(function (data) {
       current = data;
-      hits = search(data, query, { fromYear: num(fromYear.input), toYear: num(toYear.input) });
+      var filter = { fromYear: num(fromYear.input), toYear: num(toYear.input) };
+      hits = search(data, query, filter);
       shown = 0;
       var issues = {};
       hits.forEach(function (h) { issues[h.issue] = true; });
       var L = data.labels;
-      said.textContent = hits.length === 0
+      var left = undated(data, query, filter);
+      said.textContent = (hits.length === 0
         ? 'Nothing found.'
-        : plural(hits.length, 'page', 'pages') + ' in ' + plural(Object.keys(issues).length, L.part, L.parts) + '.';
-      more();
+        : plural(hits.length, 'page', 'pages') + ' in ' + plural(Object.keys(issues).length, L.part, L.parts) + '.') +
+        (left > 0 ? ' ' + plural(left, 'more page matches', 'more pages match') + ' in ' + L.parts + ' with no year, left out by the year filter.' : '');
+      more(false);
     }, function () {
       said.textContent = 'The full text could not be loaded. The list below still works.';
     });

@@ -41,8 +41,12 @@ export interface SearchReport {
   duplicated: string[];
   /** "name: reason" for each file that could not be read. */
   unreadable: string[];
-  /** Headings of listed volumes that are drafts. */
-  draftVolumes: string[];
+  /**
+   * Listed volumes that are not live, as "heading (status)": the index lists
+   * drafts and items awaiting moderation, and their text would be readable by
+   * anyone who can open the page.
+   */
+  notLiveVolumes: string[];
   /** The gzipped file's size. */
   bytes: number;
 }
@@ -66,11 +70,13 @@ export async function findPdfs(folder: string): Promise<Map<string, string[]>> {
  * OCR's line-end hyphens rejoined -- "irri- gation" -> "irrigation" -- and
  * whitespace collapsed. Only a hyphen followed by SPACE and a lower-case
  * letter: "well-known" has no space, and a capital after a break starts a
- * name, not the rest of a word.
+ * name, not the rest of a word. NOT before "and", "or", "nor" or "to": that is
+ * a suspended hyphen ("pre- and post-war"), and joining it would misquote the
+ * page in every snippet.
  */
 export function joinHyphenation(text: string): string {
   return text
-    .replace(/(\p{L})-\s+(\p{Ll})/gu, '$1$2')
+    .replace(/(\p{L})-\s+(?!(?:and|or|nor|to)\b)(\p{Ll})/gu, '$1$2')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -91,7 +97,7 @@ export async function buildSearchData(
     missing: [],
     duplicated: [],
     unreadable: [],
-    draftVolumes: index.volumes.filter((v) => v.status === 'draft').map((v) => v.heading),
+    notLiveVolumes: index.volumes.filter((v) => v.status !== 'live').map((v) => `${v.heading} (${v.status})`),
     bytes: 0,
   };
 
@@ -107,7 +113,8 @@ export async function buildSearchData(
           : { from: Math.min(...years.map((y) => y.from)), to: Math.max(...years.map((y) => y.to)) },
     };
   });
-  const issues: { volume: number; label: string; fileUrl: string }[] = [];
+  /** `years`: the issue's own, so the page's year filter works issue by issue. */
+  const issues: { volume: number; label: string; fileUrl: string; years: { from: number; to: number } | null }[] = [];
   const pages: { issue: number; page: number; text: string }[] = [];
 
   for (const [vi, v] of index.volumes.entries()) {
@@ -128,7 +135,7 @@ export async function buildSearchData(
         report.unreadable.push(`${issue.file}: ${describeReason(err)}`);
         continue;
       }
-      const ii = issues.push({ volume: vi, label: issue.label, fileUrl: issue.url }) - 1;
+      const ii = issues.push({ volume: vi, label: issue.label, fileUrl: issue.url, years: issue.years }) - 1;
       report.issues += 1;
       for (const [pi, raw] of texts.entries()) {
         const text = joinHyphenation(raw);

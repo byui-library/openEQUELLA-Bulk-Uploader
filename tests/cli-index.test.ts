@@ -128,3 +128,13 @@ describe('oeq-upload index --from-record', () => {
     );
   });
 });
+
+describe('oeq-upload index --search-pdfs', () => {
+  it('refuses a folder that does not exist before signing in or searching anything', async () => {
+    // Nothing listens at this address: reaching the network would fail differently.
+    const env = { OEQ_BASE_URL: 'https://oeq.example.edu', OEQ_CLIENT_ID: 'id', OEQ_CLIENT_SECRET: 'secret', OEQ_COLLECTION_UUID: 'c' };
+    await expect(indexAction({ template: 'unused.json', searchPdfs: join(tmpdir(), 'no-such-folder-oeq-search') }, env)).rejects.toThrow(
+      /--search-pdfs.*not a folder/,
+    );
+  });
+});

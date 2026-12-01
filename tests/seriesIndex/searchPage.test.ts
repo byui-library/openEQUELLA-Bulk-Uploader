@@ -15,9 +15,12 @@ const page = (() => {
     parseQuery(q: string): { words: string[]; phrases: string[] };
     pageMatches(q: string, t: string): boolean;
     snippet(q: string, t: string, width: number): { text: string; mark: boolean }[];
-    search(d: unknown, q: string, f: Record<string, number | undefined>): { issue: number; page: number }[];
+    search(d: unknown, q: string, f: Record<string, number | undefined>): { issue: number; page: number; at: number }[];
+    undated(d: unknown, q: string, f: Record<string, number | undefined>): number;
   };
 })();
+/** The hits as issue and page; `at` (the hit's index in the data) is checked on its own. */
+const find = (d: unknown, q: string, f: Record<string, number | undefined>) => page.search(d, q, f).map(({ issue, page: p }) => ({ issue, page: p }));
 
 const data = {
   version: 1,
@@ -51,35 +54,35 @@ describe('parsing a query', () => {
 
 describe('the page search, as shipped', () => {
   it('needs every word, in any order, ignoring case -- in series order', () => {
-    expect(page.search(data, 'springs FLOOD', {})).toEqual([
+    expect(find(data, 'springs FLOOD', {})).toEqual([
       { issue: 0, page: 3 },
       { issue: 1, page: 2 },
     ]);
-    expect(page.search(data, 'springs canals', {})).toEqual([{ issue: 1, page: 2 }]);
+    expect(find(data, 'springs canals', {})).toEqual([{ issue: 1, page: 2 }]);
   });
   it('matches a quoted phrase as typed, and not reordered', () => {
-    expect(page.search(data, '"fernbrook dam"', {})).toEqual([{ issue: 0, page: 3 }]);
-    expect(page.search(data, '"dam fernbrook"', {})).toEqual([]);
+    expect(find(data, '"fernbrook dam"', {})).toEqual([{ issue: 0, page: 3 }]);
+    expect(find(data, '"dam fernbrook"', {})).toEqual([]);
   });
   it('ignores accents in both the query and the text', () => {
-    expect(page.search(data, 'jose fernandez', {})).toEqual([{ issue: 1, page: 5 }]);
-    expect(page.search(data, 'fernández', {})).toEqual([{ issue: 1, page: 5 }]);
+    expect(find(data, 'jose fernandez', {})).toEqual([{ issue: 1, page: 5 }]);
+    expect(find(data, 'fernández', {})).toEqual([{ issue: 1, page: 5 }]);
   });
   it("filters by year and by volume, through the issue's volume", () => {
-    expect(page.search(data, 'flood', { fromYear: 1972 })).toEqual([{ issue: 1, page: 2 }]);
-    expect(page.search(data, 'flood', { toVolume: 1 })).toEqual([{ issue: 0, page: 3 }]);
-    expect(page.search(data, 'flood', { fromVolume: 2, toVolume: 3 })).toEqual([
+    expect(find(data, 'flood', { fromYear: 1972 })).toEqual([{ issue: 1, page: 2 }]);
+    expect(find(data, 'flood', { toVolume: 1 })).toEqual([{ issue: 0, page: 3 }]);
+    expect(find(data, 'flood', { fromVolume: 2, toVolume: 3 })).toEqual([
       { issue: 1, page: 2 },
       { issue: 2, page: 1 },
     ]);
   });
   it('leaves out a volume with no years when a year range is asked for', () => {
-    expect(page.search(data, 'flood', { fromYear: 1900 }).some((r) => r.issue === 2)).toBe(false);
-    expect(page.search(data, 'flood', {}).some((r) => r.issue === 2)).toBe(true);
+    expect(find(data, 'flood', { fromYear: 1900 }).some((r) => r.issue === 2)).toBe(false);
+    expect(find(data, 'flood', {}).some((r) => r.issue === 2)).toBe(true);
   });
   it('finds nothing for an empty query', () => {
-    expect(page.search(data, '   ', {})).toEqual([]);
-    expect(page.search(data, '""', {})).toEqual([]);
+    expect(find(data, '   ', {})).toEqual([]);
+    expect(find(data, '""', {})).toEqual([]);
   });
 });
 
@@ -99,5 +102,31 @@ describe('snippets', () => {
   });
   it('mark a phrase whole', () => {
     expect(marked(page.snippet('"fernbrook dam"', 'The Fernbrook Dam flood', 160))).toEqual(['Fernbrook Dam']);
+  });
+});
+
+describe('the year filter, issue by issue', () => {
+  const spanning = {
+    ...data,
+    issues: [
+      { volume: 0, label: 'Issue 1 (1971)', fileUrl: 'f1', years: { from: 1971, to: 1971 } },
+      { volume: 1, label: 'Issue 1 (1972)', fileUrl: 'f2', years: { from: 1972, to: 1972 } },
+      { volume: 2, label: 'Supplement', fileUrl: 'f3', years: null },
+    ],
+    volumes: data.volumes.map((v, i) => (i === 1 ? { ...v, years: { from: 1972, to: 1975 } } : v)),
+  };
+
+  it("uses the issue's own years before its volume's", () => {
+    // Volume 2 spans 1972-1975, but its issue is 1972: a 1973-on filter leaves it out.
+    expect(find(spanning, 'flood', { fromYear: 1973 })).toEqual([]);
+  });
+
+  it('counts the matching pages a year bound left out for stating no year', () => {
+    expect(page.undated(spanning, 'flood', { fromYear: 1900 })).toBe(1);
+    expect(page.undated(spanning, 'flood', {})).toBe(0);
+  });
+
+  it("gives each hit its index in the data, so showing it needs no second pass", () => {
+    expect(page.search(data, 'jose', {})).toEqual([{ issue: 1, page: 5, at: 2 }]);
   });
 });

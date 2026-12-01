@@ -711,6 +711,22 @@ export class OeqClient {
   }
 
   /**
+   * The status of the item's LATEST version: `GET /api/item/{uuid}/latest`
+   * (production, 2026-12-01: 200 with `version` and `status`). For a listing
+   * that links to `/items/{uuid}/0/` -- the latest version -- this is the
+   * status that matters: a recorded version is archived as soon as a newer
+   * one exists. Throws as `getItemStatus` does.
+   */
+  async getLatestItemStatus(uuid: string): Promise<string> {
+    const res = await this.request(`/api/item/${encodeURIComponent(uuid)}/latest`);
+    const status = ((await res.json()) as Record<string, unknown>)['status'];
+    if (typeof status !== 'string' || status === '') {
+      throw new ApiError(`openEQUELLA's record of item ${uuid} did not say its status.`, 0, '');
+    }
+    return status;
+  }
+
+  /**
    * Submit a draft: `POST /api/item/{uuid}/{v}/action/submit`, no body, no
    * message. In a collection with no moderation workflow the item goes live;
    * in one with a workflow it goes into moderation -- callers read the status

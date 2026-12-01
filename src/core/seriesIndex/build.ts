@@ -84,7 +84,7 @@ export interface BuildArgs {
   client: {
     searchCollection(collectionUuid: string, opts?: { where?: string }): Promise<CollectionItem[]>;
   } & Pick<IndexClient, 'findByField'> &
-    Pick<OeqClient, 'getItemStatus'>;
+    Pick<OeqClient, 'getLatestItemStatus'>;
   baseUrl: string;
   collectionUuid: string;
   source: BuildSource;
@@ -111,22 +111,35 @@ const toHit = (item: CollectionItem): IndexHit => ({
  * River Echoes record said "draft" for all 38 volumes an hour after they were
  * published, so the search preview warned that every one was a draft; and a
  * volume deleted since the run would have been listed, linking to nothing.
- * Read one at a time, as everything else here is. A status that cannot be
- * read is said as one, so `collectIndex` leaves the item out and names it.
+ *
+ * The LATEST version's status (`getLatestItemStatus`): the page links to
+ * `/items/{uuid}/0/`, the latest version, and the version a record wrote down
+ * is archived as soon as a newer one exists.
+ *
+ * A status that cannot be read FAILS THE BUILD, naming every one: a session
+ * that expired partway, or a server fault, must not quietly drop volumes
+ * and leave an index uploaded over a live one with gaps nobody chose -- the
+ * same rule as a collection listing that comes back partial. Read one at a
+ * time, as everything else here is.
  */
 async function withCurrentStatus(
-  client: Pick<OeqClient, 'getItemStatus'>,
+  client: Pick<OeqClient, 'getLatestItemStatus'>,
   hits: readonly IndexHit[],
 ): Promise<IndexHit[]> {
   const out: IndexHit[] = [];
+  const unread: string[] = [];
   for (const hit of hits) {
-    let status: string;
     try {
-      status = await client.getItemStatus(hit.uuid, hit.version);
+      out.push({ ...hit, status: await client.getLatestItemStatus(hit.uuid) });
     } catch (err) {
-      status = `could not be read (${describeReason(err)})`;
+      unread.push(`${hit.label ?? hit.uuid} (${describeReason(err)})`);
     }
-    out.push({ ...hit, status });
+  }
+  if (unread.length > 0) {
+    throw new ValidationError(
+      `openEQUELLA could not say the current status of ${unread.length === 1 ? 'one item' : `${unread.length} items`} ` +
+        `in the batch record, so nothing is built: ${unread.join('; ')}. Sign in again and preview again.`,
+    );
   }
   return out;
 }
@@ -217,10 +230,10 @@ export function searchLines(b: IndexBuild): string[] {
     lines.push(`Found more than once in the folder, left out of the search: ${s.duplicated.join(', ')}.`);
   }
   if (s.unreadable.length > 0) lines.push(`Could not be read, left out of the search: ${s.unreadable.join('; ')}.`);
-  if (s.draftVolumes.length > 0) {
+  if (s.notLiveVolumes.length > 0) {
     lines.push(
-      `These ${L.groups} are DRAFTS, and their text would be readable by anyone who can open this page: ` +
-        `${s.draftVolumes.join(', ')}.`,
+      `These ${L.groups} are NOT LIVE, and their text would be readable by anyone who can open this page: ` +
+        `${s.notLiveVolumes.join(', ')}.`,
     );
   }
   if (s.bytes > SEARCH_WARN_BYTES) lines.push('The search file is over 10 MB; it may be slow to load on a phone.');

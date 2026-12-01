@@ -34,7 +34,7 @@ export type IndexConnection = {
     getSchema(uuid: string): Promise<SchemaInfo>;
     searchCollection(collectionUuid: string, opts?: { where?: string }): Promise<CollectionItem[]>;
     /** A batch record build reads each item's CURRENT status (build.ts#withCurrentStatus). */
-    getItemStatus(uuid: string, version: number): Promise<string>;
+    getLatestItemStatus(uuid: string): Promise<string>;
   };
   baseUrl: string;
   /** The schema Setup read for this site, for a collection that names none. */
@@ -174,8 +174,14 @@ export function createIndexHandlers(deps: IndexHandlerDeps) {
             ? null
             : {
                 lines: searchLines(build),
+                // An alert for anything left out -- and for text from volumes
+                // that are not live, which the page would make public.
                 failed:
-                  build.search.missing.length + build.search.duplicated.length + build.search.unreadable.length > 0,
+                  build.search.missing.length +
+                    build.search.duplicated.length +
+                    build.search.unreadable.length +
+                    build.search.notLiveVolumes.length >
+                  0,
               },
       };
     },
