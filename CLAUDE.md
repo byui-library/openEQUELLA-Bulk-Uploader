@@ -236,7 +236,9 @@ without), 3.4 MB, built in 24 s; "Teton Dam" finds Vol 5 Issue 2 (1976)
 page 4; checked in Chrome, and `#page` survives openEQUELLA's redirect. The
 live check also caught that a BATCH-RECORD index build listed items by the
 state recorded at upload ("draft" an hour after publishing) -- it now reads
-each item's current status. Phase 2 (staff-approved subjects) is not
+each item's current status. **v1.7.1** (PR #25), from Special Collections staff:
+results open in a new tab, a tip to quote topics, and curly quotes count as
+quotes. Phase 2 (staff-approved subjects) is not
 started.
 
 **v1.2.2 fixes password sign-in, which is BROKEN in v1.2.1 and earlier at

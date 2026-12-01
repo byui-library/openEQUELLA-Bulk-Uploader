@@ -4,6 +4,25 @@ Read this first.
 
 ## RESUME HERE — 2026-12-01
 
+**v1.7.1 — staff feedback on the live search** (PR #25, released 2026-12-01).
+The operator rebuilt the production index with search in v1.7.0 and it worked.
+Special Collections staff then asked for two changes, both made:
+- **Search results open in a new tab** (`target=_blank`, `rel=noopener`, a
+  visually hidden "(opens in a new tab)"), so the results list survives. In
+  LIMB Gallery's iframe a plain link replaced the search with the PDF.
+  **The volume list's own links still open in the frame**: staff asked about
+  results only.
+- **A tip under the box: quote a topic to search it as a phrase.** Its example
+  is neutral ("county fair") because the script ships to every institution.
+- **The review found curly quotes were not quotes.** Phones and Word type
+  them, so a patron following the tip got loose words. `parseQuery` now
+  takes “ ” „ ‟ ″ as `"`.
+- **LIMB Gallery:** if their iframe ever gets a `sandbox` attribute it needs
+  `allow-popups allow-popups-to-escape-sandbox`, or result links do nothing.
+  The snippet sent has no sandbox.
+- **Next, by the operator:** install v1.7.1 and rebuild the production index
+  exactly as in steps 2–6 below. The embed snippet does not change.
+
 **Publishing drafts is DONE.**
 - Merged (PR #23) and released as **v1.6.0**; the branch is deleted.
 - Live-tested on content-test: one starter-kit item, now live in Special
