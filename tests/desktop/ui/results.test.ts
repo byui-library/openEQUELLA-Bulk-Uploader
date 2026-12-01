@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { renderResults, type ResultsProps } from '../../../src/desktop/ui/screens/results.js';
 import { FakeElement } from '../../helpers/fakeDom.js';
+import { idlePublish } from '../../../src/desktop/ui/publishPanel.js';
 
 /**
  * The Done screen, asserted as the markup it renders and the handlers it wires
@@ -36,7 +37,33 @@ const props = (over: Partial<ResultsProps> = {}): ResultsProps => ({
   onSignOut: () => {},
   onBuildIndex: () => {},
   onBuildIndexFromRecord: () => {},
+  uploadedAsDrafts: false,
+  publish: idlePublish(),
+  onPublishDrafts: () => {},
   ...over,
+});
+
+describe("Results' Publish section", () => {
+  const html = (over: Partial<ResultsProps>) => {
+    const root = new FakeElement();
+    renderResults(root as unknown as HTMLElement, props(over));
+    return root.innerHTML;
+  };
+
+  it('is offered after a draft batch that created something', () => {
+    expect(html({ uploadedAsDrafts: true })).toContain('Publish this batch&rsquo;s drafts&hellip;');
+  });
+
+  it('is not offered for a published batch, or one that created nothing', () => {
+    expect(html({ uploadedAsDrafts: false })).not.toContain('results-publish');
+    expect(html({ uploadedAsDrafts: true, report: { ...REPORT, created: 0 } })).not.toContain('results-publish');
+  });
+
+  it('shows what each item is afterwards', () => {
+    expect(html({ uploadedAsDrafts: true, publish: { ...idlePublish(), lines: ['Live now: 3.'] } })).toContain(
+      '<li>Live now: 3.</li>',
+    );
+  });
 });
 
 function render(over: Partial<ResultsProps> = {}): {

@@ -806,6 +806,49 @@ first, pointed at this index, or renamed.
   edited, and is named. One failed edit does not stop the rest; every failure
   is named.
 
+## Publishing a batch's drafts
+
+A batch uploaded as drafts can be published later, all at once. Only **the
+items that one batch created** are published, as its batch record or job file
+lists them. Nothing found by a search is ever touched.
+
+```bash
+# A past batch, from the record kept beside its spreadsheet (Review's box, or run --index-record):
+oeq-upload publish --from-record "extracted.content.example.edu.index.json"
+# ...also publishing the series index item that template names:
+oeq-upload publish --from-record "extracted.content.example.edu.index.json" --template templates/snake-river-echoes.profile.json
+# Straight after a run, from its job file:
+oeq-upload publish --manifest job.json
+```
+
+On the desktop, use **Results → Publish this batch's drafts…** after a draft
+run, or **Choose → Publish a past batch…** to choose its records and,
+optionally, the template that names the index item.
+
+- **Statuses are read from openEQUELLA first, never taken from the record.**
+  - Only an item that is a **draft now** is submitted.
+  - Live or moderating items are skipped.
+  - Deleted, archived, suspended or rejected items are never touched, and
+    are named.
+  - An item that **cannot be read** is never touched either, and the run
+    **fails**: a "nothing to publish" said over items nobody could check
+    would be a check reporting success without running.
+- **One question, then the publish.** It names the site, the count, and what
+  is left alone and why. It says the items become **public immediately if the
+  collection has no moderation step**, or go into moderation if it has one.
+  `--yes` skips the question in a script.
+- **What each item IS afterwards is reported**, read back from openEQUELLA:
+  live, in moderation, or not published and why. The CLI exits 1 when anything
+  was not published or could not be read.
+- **A batch made on another site is refused** before anything signs in.
+
+*Why "submit" and not "Make live".* openEQUELLA's bulk action **Make live** is
+*reactivate*, which brings an **archived** item back. On a draft it fails:
+*"The item is required to be in one of [archived] for this operation"*
+(production, 2026-11-30, on every Snake River Echoes draft). A draft is
+**submitted** (`POST /api/item/{uuid}/{version}/action/submit`), and the bulk
+action list offers no submit. That gap is why this command exists.
+
 ## CLI usage
 
 Seven commands (plus `extract` and `index`, which have their own sections). `login` is

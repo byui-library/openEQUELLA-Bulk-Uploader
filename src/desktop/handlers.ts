@@ -46,6 +46,7 @@ import { OeqError } from '../core/errors.js';
 import { runKeepingRecord } from '../core/seriesIndex/batchRecord.js';
 import { registerExtractHandlers } from './extractHandlers.js';
 import { registerIndexHandlers } from './indexHandlers.js';
+import { registerPublishHandlers } from './publishHandlers.js';
 
 const userData = () => app.getPath('userData');
 
@@ -981,17 +982,19 @@ export function registerHandlers(ipcMain: IpcMain, getWindow: () => BrowserWindo
 
   // Series index. Its own module, like extract; the client is built per call
   // exactly as listCollections builds one.
-  registerIndexHandlers(ipcMain, {
-    templatesDir: resolveResourcePath(resourcePathOpts(), 'templates'),
-    connect: async (instanceId: string) => {
-      const { inst, settings } = await requireSettings(instanceId);
-      const cfg = buildConfig(inst, settings, 'unused');
-      return {
-        client: buildClient(cfg, buildAuth(cfg, tokens(), inst.id)),
-        baseUrl: inst.baseUrl,
-        fallbackSchemaUuid: inst.schemaUuid,
-        setupCollectionUuid: inst.collectionUuid,
-      };
-    },
-  });
+  // One connection for the index and for publishing: the same site, the same
+  // stored credential, a fresh client per step.
+  const templatesDir = resolveResourcePath(resourcePathOpts(), 'templates');
+  const connect = async (instanceId: string) => {
+    const { inst, settings } = await requireSettings(instanceId);
+    const cfg = buildConfig(inst, settings, 'unused');
+    return {
+      client: buildClient(cfg, buildAuth(cfg, tokens(), inst.id)),
+      baseUrl: inst.baseUrl,
+      fallbackSchemaUuid: inst.schemaUuid,
+      setupCollectionUuid: inst.collectionUuid,
+    };
+  };
+  registerIndexHandlers(ipcMain, { templatesDir, connect });
+  registerPublishHandlers(ipcMain, { templatesDir, connect });
 }

@@ -1,5 +1,6 @@
 import type { RunReport } from '../../ipc.js';
 import { escapeHtml } from '../dom.js';
+import { publishOutcomeMarkup, type PublishState } from '../publishPanel.js';
 
 export interface InterruptedEntry {
   rowNumber: number;
@@ -28,6 +29,13 @@ export interface ResultsProps {
   onBuildIndex(): void;
   /** The index flow, from this batch's record (`report.indexRecordPath`). */
   onBuildIndexFromRecord(path: string): void;
+  /**
+   * Whether this batch was uploaded as drafts -- the only case where
+   * "Publish these drafts…" is offered. A published batch has nothing to publish.
+   */
+  uploadedAsDrafts: boolean;
+  publish: PublishState;
+  onPublishDrafts(): void;
   /**
    * Setup for this site, clearing nothing -- app.ts's `handleSiteSettings`,
    * never the destructive "Clear all credentials…" route.
@@ -126,6 +134,26 @@ export function renderResults(root: HTMLElement, props: ResultsProps): void {
       </div>`
       : '';
 
+  // Offered only after a draft batch that created something. The count is what
+  // the run created; how many are STILL drafts is read from openEQUELLA when
+  // the operator clicks, and the question names that number.
+  const made = r.created + r.incomplete;
+  const publishSection =
+    props.uploadedAsDrafts && made > 0
+      ? `
+      <fieldset>
+        <legend>Publish</legend>
+        <p>This batch was uploaded as drafts, which only you can see.</p>
+        <div class="button-row">
+          <button id="results-publish" type="button" ${props.publish.busy ? 'disabled' : ''}>
+            Publish this batch&rsquo;s drafts&hellip;
+          </button>
+        </div>
+        <p class="hint">Each item is read first; you are asked once, naming how many, before anything changes.</p>
+        ${publishOutcomeMarkup(props.publish)}
+      </fieldset>`
+      : '';
+
   root.innerHTML = `
     <section class="screen">
       <h1>Done</h1>
@@ -140,6 +168,7 @@ export function renderResults(root: HTMLElement, props: ResultsProps): void {
 
       ${interruptedSection}
       ${failuresSection}
+      ${publishSection}
       ${recordSection}
 
       ${props.error ? `<p class="error" role="alert">${escapeHtml(props.error)}</p>` : ''}
@@ -189,6 +218,7 @@ export function renderResults(root: HTMLElement, props: ResultsProps): void {
     .querySelector<HTMLButtonElement>('#results-another-btn')
     ?.addEventListener('click', () => props.onAnotherBatch());
   root.querySelector<HTMLButtonElement>('#results-build-index')?.addEventListener('click', () => props.onBuildIndex());
+  root.querySelector<HTMLButtonElement>('#results-publish')?.addEventListener('click', () => props.onPublishDrafts());
   const recordPath = r.indexRecordPath;
   if (recordPath) {
     root

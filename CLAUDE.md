@@ -201,6 +201,26 @@ CDP with `--user-data-dir` pointed at a scratch folder: **the dev and packaged
 builds share `%APPDATA%\oeq-bulk-uploader`**, so a hand test without it
 writes into the store the operator's installed copy is using.
 
+**Publishing a batch's drafts is MERGED (PR #23) and RELEASED in v1.6.0**
+(2026-12-01; live-tested on content-test the same day -- both the Results
+and the past-batch routes;
+[spec](docs/superpowers/specs/2026-11-30-publish-drafts-design.md)). The
+Snake River Echoes series sat on production as 39 drafts plus the index
+item, and openEQUELLA's bulk "Make live" failed on every one (see the Key
+domain fact). `oeq-upload publish --from-record|--manifest [--template]
+[--yes]`, Results' "Publish this batch's drafts…", Choose's "Publish a past
+batch…". One core flow (`core/publishDrafts.ts`): `readPublishBatch` (no
+request; another site refused), `planBatch` (every status read from
+openEQUELLA, never the record), `publishDrafts` (submit, then READ BACK).
+An item that could not be read is never touched and FAILS the run. **Run
+on PRODUCTION 2026-12-01** by the operator, from
+`extracted Production.content.byui.edu.index.json` with the Snake River
+Echoes template: it asked to publish 36 drafts (3 of the 39 were already
+live, and were skipped). Verified signed out afterwards: all 39 live, the
+series index item live, its `index.html` and a volume PDF open to a guest.
+**Snake River Echoes is public.** The LIMB Gallery search is on
+`feature/series-search` (Phase 1 spec approved 2026-12-01; plan next).
+
 **v1.2.2 fixes password sign-in, which is BROKEN in v1.2.1 and earlier at
 both BYU-Idaho sites**, because openEQUELLA now refuses the old query-string
 login (see the password bullet under Key domain facts). Released and tagged
@@ -658,6 +678,28 @@ shape, never as a value the code may assume.
   cutting it. A label, table cell or property is cut only on an explicit
   `maxLength`: they fill name lists too. **The operator's own wording is never
   cut**, and neither is generated prose.
+- **A draft is SUBMITTED; "Make live" is something else.** openEQUELLA's bulk
+  action *Make live* is reactivate, for ARCHIVED items only: on production,
+  2026-11-30, it failed on every Snake River Echoes draft with *"The item is
+  required to be in one of [archived] for this operation"*, and the bulk list
+  offers no submit. A draft goes live through `POST
+  /api/item/{uuid}/{version}/action/submit` -- CONFIRMED on content-test,
+  2026-12-01: a starter-kit draft in Special Collections (no moderation
+  workflow) read back `live`, and a signed-out GET saw `status: live` and
+  opened its file. In a collection with a workflow it would go into
+  moderation instead (not measured), which is why the tool reads each item
+  back rather than assume. Running "Publish a past batch…" on the same
+  record afterwards asked nothing and reported it already published.
+- **Signed-out search lists DRAFTS, titles included.** Measured 2026-11-30 on
+  both sites: an anonymous `/api/search2` returned draft items (on
+  content-test, obituary drafts with names). Anything built for the public
+  must filter to `live` itself, and the exposure is worth raising with the
+  openEQUELLA administrator.
+- **The front end sends `Access-Control-Allow-Origin` TWICE** on `/api/*`
+  (openEQUELLA's own `CorsInterceptor` plus the Apache in front), which
+  browsers reject -- so a page on another site cannot call the API directly
+  from the browser. `/items/...` file URLs carry it once, and send no
+  `X-Frame-Options`, so an item page can be framed (content-test, 2026-11-30).
 - **Shared owners are not ACLs.** The legacy `currentItem.addSharedOwner(...)`
   script sets collaborators (`item/collaborativeowners/collaborator`), which is
   a different mechanism from access control. Out of scope for v1.
