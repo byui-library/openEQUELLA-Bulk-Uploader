@@ -1,4 +1,5 @@
 // src/cli/indexPage.ts
+import { stat } from 'node:fs/promises';
 import { loadConfig, createAuthProvider } from '../core/config.js';
 import { OeqClient } from '../core/client.js';
 import { assertNotGuest } from '../core/identity.js';
@@ -23,6 +24,8 @@ export interface IndexCliOptions {
   linkVolumes?: boolean;
   /** Batch records written by `run --index-record`: build from these, not a search of the collection. */
   fromRecord?: string[];
+  /** Add full-text search, read from the issue PDFs in this folder. */
+  searchPdfs?: string;
 }
 
 /** Flag rules, checked before any I/O. No destination is a preview -- the CLI's "preview first". */
@@ -31,6 +34,7 @@ export function checkIndexFlags(o: IndexCliOptions): {
   upload: { draft: boolean } | null;
   link: boolean;
   records: string[] | null;
+  searchPdfs: string | null;
 } {
   if (o.fromRecord !== undefined && o.fromRecord.length === 0) {
     throw new ValidationError('--from-record needs at least one batch record file.');
@@ -50,11 +54,21 @@ export function checkIndexFlags(o: IndexCliOptions): {
     upload: o.upload ? { draft: Boolean(o.draft) } : null,
     link: Boolean(o.linkVolumes),
     records: o.fromRecord ?? null,
+    searchPdfs: o.searchPdfs ?? null,
   };
 }
 
 export async function indexAction(o: IndexCliOptions, env: Env = process.env): Promise<number> {
   const flags = checkIndexFlags(o);
+  // Before any I/O over the network: a mistyped folder must not cost a
+  // sign-in and a whole collection search first.
+  if (flags.searchPdfs !== null) {
+    const isFolder = await stat(flags.searchPdfs).then(
+      (s) => s.isDirectory(),
+      () => false,
+    );
+    if (!isFolder) throw new ValidationError(`--search-pdfs: ${flags.searchPdfs} is not a folder that exists.`);
+  }
   const cfg = loadConfig(env);
   // Before signing in: a record of another site is refused without a request.
   // OEQ_SCHEMA_UUID describes the CONFIGURED collection; it is never lent to a record's other one.
@@ -67,7 +81,15 @@ export async function indexAction(o: IndexCliOptions, env: Env = process.env): P
 
   const profile = await loadProfile(o.template);
   const schema = await resolveIndexSchema(client, collectionUuid, fallbackSchemaUuid);
-  const build = await buildIndex({ client, baseUrl: cfg.baseUrl, collectionUuid, source, profile, schema });
+  const build = await buildIndex({
+    client,
+    baseUrl: cfg.baseUrl,
+    collectionUuid,
+    source,
+    profile,
+    schema,
+    ...(flags.searchPdfs !== null ? { searchPdfs: { folder: flags.searchPdfs } } : {}),
+  });
   for (const line of previewLines(build)) console.log(line);
 
   if (!flags.out && !flags.upload) {

@@ -5,7 +5,7 @@ import { ValidationError } from '../errors.js';
 import { buildMetadataXml, mergeMetadataXml } from '../metadata.js';
 import { isListed } from './collect.js';
 import type { IndexRecord } from './record.js';
-import { INDEX_FILE_NAMES, type IndexFiles } from './types.js';
+import { indexFileEntries, OWNED_FILE_NAMES, type IndexFiles } from './types.js';
 import { existingNote } from './words.js';
 
 /**
@@ -75,18 +75,22 @@ export async function publishIndex(client: IndexClient, args: PublishArgs): Prom
 
   const staging = await client.createStagingArea();
   try {
-    for (const name of INDEX_FILE_NAMES) await client.uploadToStaging(staging, name, args.files[name]);
+    const entries = indexFileEntries(args.files);
+    for (const [name, body] of entries) await client.uploadToStaging(staging, name, body);
+    const present = entries.map(([name]) => name);
 
     const bean = existing.kind === 'one' ? await client.getItemBean(existing.uuid, existing.version) : null;
     const current =
       bean !== null && Array.isArray(bean['attachments']) ? (bean['attachments'] as Record<string, unknown>[]) : [];
-    const names = new Set<unknown>(INDEX_FILE_NAMES);
+    // Every name the index owns -- the search file included, so a rebuild
+    // without search drops a stale one rather than keep it as someone else's.
+    const names = new Set<unknown>(OWNED_FILE_NAMES);
     const isOurs = (a: Record<string, unknown>) => a['type'] === 'file' && names.has(a['filename']);
     const kept = new Map<unknown, string>();
     for (const a of current) {
       if (isOurs(a) && typeof a['uuid'] === 'string' && !kept.has(a['filename'])) kept.set(a['filename'], a['uuid']);
     }
-    const ours = INDEX_FILE_NAMES.map((name) => ({
+    const ours = present.map((name) => ({
       type: 'file',
       filename: name,
       description: name,

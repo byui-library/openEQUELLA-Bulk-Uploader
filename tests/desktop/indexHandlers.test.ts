@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createIndexHandlers, type IndexConnection } from '../../src/desktop/indexHandlers.js';
 import type { BatchRecord } from '../../src/core/seriesIndex/batchRecord.js';
 import { writeJsonAtomic } from '../../src/core/state.js';
+import { makePdf } from '../fixtures/extract/make.js';
 
 async function templatesDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'oeq-tpl-'));
@@ -50,6 +51,7 @@ function connect(over: Record<string, unknown> = {}) {
       { uuid: 'v1', version: 1, status: 'draft', name: 'Fernbrook Vol 1', attachments: [{ type: 'file', filename: 'FQ_1971_Vol1_No1.pdf', uuid: 'a' }] },
     ],
     findByField: async () => [],
+    getLatestItem: async () => ({ version: 1, status: 'draft' }),
     createStagingArea: async () => 'stg',
     uploadToStaging: async () => {},
     deleteStagingArea: async () => {},
@@ -72,6 +74,57 @@ function connect(over: Record<string, unknown> = {}) {
     }),
   };
 }
+
+describe('index handlers: full-text search', () => {
+  it('reads the listed issue from a real PDF in the folder, says so, and saves the fourth file', async () => {
+    const pdfs = await mkdtemp(join(tmpdir(), 'oeq-pdfs-'));
+    await writeFile(join(pdfs, 'FQ_1971_Vol1_No1.pdf'), makePdf({ text: 'The Fernbrook canal opened in the spring of 1971.' }));
+    const h = createIndexHandlers({ templatesDir: await templatesDir(), connect: connect().deps, newId: () => 'b1' });
+    const p = await h.preview({ instanceId: 'i', templateId: 'with-index', collectionUuid: 'c1', searchPdfs: pdfs });
+    // An alert: the one listed volume is a draft, and the page would make its text public.
+    expect(p.search?.failed).toBe(true);
+    expect(p.search?.lines[0]).toMatch(/^Full-text search: 1 page from 1 issue, \d+ KB\.$/);
+    // The one listed volume is a draft: its text would be public on the page.
+    expect(p.search?.lines.join('\n')).toContain('NOT LIVE');
+    expect(p.search?.lines.join('\n')).toContain('Fernbrook Vol 1 (draft)');
+    const out = await mkdtemp(join(tmpdir(), 'oeq-out-'));
+    const saved = await h.saveFiles({ buildId: 'b1', dir: out, replace: false });
+    expect(saved.kind === 'saved' && saved.paths.some((x) => x.endsWith('search-data.json.gz'))).toBe(true);
+  });
+
+  it('reads each PDF once while it is unchanged, however many times the preview is built', async () => {
+    const pdfs = await mkdtemp(join(tmpdir(), 'oeq-pdfs-'));
+    const file = join(pdfs, 'FQ_1971_Vol1_No1.pdf');
+    await writeFile(file, '%PDF-1');
+    let reads = 0;
+    const h = createIndexHandlers({
+      templatesDir: await templatesDir(),
+      connect: connect().deps,
+      readPages: async () => (reads++, ['The Fernbrook canal opened in the spring of 1971.']),
+    });
+    const ask = () => h.preview({ instanceId: 'i', templateId: 'with-index', collectionUuid: 'c1', searchPdfs: pdfs });
+    await ask();
+    await ask();
+    expect(reads).toBe(1);
+    // A changed file is read again.
+    await writeFile(file, '%PDF-1 changed');
+    await ask();
+    expect(reads).toBe(2);
+  });
+
+  it('names a listed file the folder does not have, as a failure', async () => {
+    const empty = await mkdtemp(join(tmpdir(), 'oeq-pdfs-'));
+    const h = createIndexHandlers({ templatesDir: await templatesDir(), connect: connect().deps });
+    const p = await h.preview({ instanceId: 'i', templateId: 'with-index', collectionUuid: 'c1', searchPdfs: empty });
+    expect(p.search?.failed).toBe(true);
+    expect(p.search?.lines).toContain('Not found in the folder, left out of the search: FQ_1971_Vol1_No1.pdf.');
+  });
+
+  it('has no search without a folder', async () => {
+    const h = createIndexHandlers({ templatesDir: await templatesDir(), connect: connect().deps });
+    expect((await h.preview({ instanceId: 'i', templateId: 'with-index', collectionUuid: 'c1' })).search).toBeNull();
+  });
+});
 
 describe('index handlers', () => {
   it('offers only templates that can build an index', async () => {

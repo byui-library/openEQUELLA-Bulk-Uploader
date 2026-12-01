@@ -218,8 +218,25 @@ on PRODUCTION 2026-12-01** by the operator, from
 Echoes template: it asked to publish 36 drafts (3 of the 39 were already
 live, and were skipped). Verified signed out afterwards: all 39 live, the
 series index item live, its `index.html` and a volume PDF open to a guest.
-**Snake River Echoes is public.** The LIMB Gallery search is on
-`feature/series-search` (Phase 1 spec approved 2026-12-01; plan next).
+**Snake River Echoes is public.**
+
+**Full-text search on the series index page (Phase 1) is BUILT on
+`feature/series-search`** (2026-12-01; not yet reviewed, merged, released or
+uploaded; [spec](docs/superpowers/specs/2026-11-30-series-search-design.md)),
+for LIMB Gallery, BYU-Idaho's archives portal, which will frame the page.
+"Add full-text search" on the index flow / `index --search-pdfs <folder>`
+reads every listed issue's PDF, page by page, FROM DISK (found by exact name;
+missing, duplicated and unreadable named), into a fourth file
+`search-data.json.gz`; the page's script searches it in the browser (every
+word, "phrases", case and accents ignored, series order, marked snippets,
+year filter, 50 at a time) and links to `…/file.pdf#page=N`. **Measured on
+the real series:** 38 volumes, 102 issues, 3,117 pages with text (135
+without), 3.4 MB, built in 24 s; "Teton Dam" finds Vol 5 Issue 2 (1976)
+page 4; checked in Chrome, and `#page` survives openEQUELLA's redirect. The
+live check also caught that a BATCH-RECORD index build listed items by the
+state recorded at upload ("draft" an hour after publishing) -- it now reads
+each item's current status. Phase 2 (staff-approved subjects) is not
+started.
 
 **v1.2.2 fixes password sign-in, which is BROKEN in v1.2.1 and earlier at
 both BYU-Idaho sites**, because openEQUELLA now refuses the old query-string
@@ -622,6 +639,9 @@ shape, never as a value the code may assume.
   edits. `/file/{uuid}/0/...` answers **500** and `/items/{uuid}/latest/`
   **404** (content-test, 2026-11-17). An HTML file attachment is served as
   `text/html` and its relative CSS and JS load, so an item can be a web page.
+  **A `#page=N` fragment survives the redirect** to `/file/...`, and Chrome's
+  PDF viewer opens at that page (production, 2026-12-01) -- which is what
+  the series search's result links rely on.
 - **An item can be edited IN PLACE.** `PUT /api/item/{uuid}/{v}/?file={staging}`
   with the item's own bean replaces the files and keeps the uuid, the version
   and every attachment uuid (2026-11-17). With **no** `file` parameter the

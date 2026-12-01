@@ -125,7 +125,7 @@ export async function readPdf(path: string): Promise<DocumentData> {
         // PDF has no table model this reader can trust -- a visual grid is just
     // positioned text runs, and guessing cell boundaries from coordinates is a
     // different feature from reading a format that states them.
-    return { text, hasTextLayer: text.length >= MIN_TEXT_LAYER_CHARS, properties, tables: [] };
+    return { text, hasTextLayer: text.length >= MIN_TEXT_LAYER_CHARS, properties, tables: [], pages };
   } finally {
     await task.destroy();
   }

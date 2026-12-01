@@ -56,3 +56,15 @@ describe('submitItem', () => {
     expect(await client.getItemStatus('v1', 1)).toBe('deleted');
   });
 });
+
+describe('getLatestItem', () => {
+  it("reads the LATEST version's status: a recorded version is archived once a newer one exists", async () => {
+    mock.state.collectionItems.push({ ...item('v1', 'archived'), version: 1 }, { ...item('v1', 'live'), version: 2 });
+    expect(await client.getLatestItem('v1')).toEqual({ version: 2, status: 'live' });
+    expect(await client.getItemStatus('v1', 1)).toBe('archived');
+  });
+
+  it('throws for an item that does not exist', async () => {
+    await expect(client.getLatestItem('missing')).rejects.toBeInstanceOf(ApiError);
+  });
+});

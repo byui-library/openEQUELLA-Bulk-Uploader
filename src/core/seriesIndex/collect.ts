@@ -129,9 +129,12 @@ export function collectIndex(hits: readonly IndexHit[], rule: IndexRule, base: s
       itemUrl: itemUrl(base, hit.uuid),
       uuid: hit.uuid,
       version: hit.version,
+      status: hit.status,
       issues: hit.files.map((f, i) => ({
         label: issueLabel(reads[i] ?? null, f.filename, labels, hit.files.length === 1),
         url: fileUrl(base, hit.uuid, f.filename),
+        file: f.filename,
+        years: reads[i]?.years ?? null,
       })),
     });
   }

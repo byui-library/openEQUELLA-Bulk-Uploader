@@ -15,7 +15,41 @@ const preview = {
   existing: { kind: 'one' as const, status: 'draft' },
   labels: { part: 'issue', parts: 'issues', group: 'volume', groups: 'volumes' },
   notCreated: [] as NotCreatedRow[],
+  search: null as { lines: string[]; failed: boolean } | null,
 };
+
+describe('full-text search on the index flow', () => {
+  it('offers the folder of PDFs, and says nothing is downloaded', () => {
+    const html = indexFlowMarkup({ ...initialIndexState(), templates: [{ id: 'sre', label: 'SRE' }], preview });
+    expect(html).toContain('Full-text search (optional)');
+    expect(html).toContain('id="index-search-folder"');
+    expect(html).toMatch(/Nothing is downloaded/);
+    expect(html).not.toContain('id="index-search-clear"');
+  });
+
+  it('names the chosen folder, offers to remove it, and shows what the search read', () => {
+    const html = indexFlowMarkup({
+      ...initialIndexState(),
+      templates: [{ id: 'sre', label: 'SRE' }],
+      searchFolder: 'C:/pdfs/<sre>',
+      preview: { ...preview, search: { lines: ['Full-text search: 9 pages from 2 issues, 4 KB.'], failed: false } },
+    });
+    expect(html).toContain('C:/pdfs/&lt;sre&gt;');
+    expect(html).toContain('id="index-search-clear"');
+    expect(html).toContain('Full-text search: 9 pages from 2 issues, 4 KB.');
+    expect(html).not.toMatch(/search-lines"[^>]*role="alert"/);
+  });
+
+  it('shows the search lines as an alert when a file was missing, duplicated or unreadable', () => {
+    const html = indexFlowMarkup({
+      ...initialIndexState(),
+      templates: [{ id: 'sre', label: 'SRE' }],
+      searchFolder: 'C:/pdfs',
+      preview: { ...preview, search: { lines: ['Not found in the folder, left out of the search: X.pdf.'], failed: true } },
+    });
+    expect(html).toMatch(/class="warning-group search-lines" role="alert"/);
+  });
+});
 
 describe('index flow markup', () => {
   it('offers only usable templates, and says so when there are none', () => {

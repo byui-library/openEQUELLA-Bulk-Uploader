@@ -8,8 +8,15 @@ const index: SeriesIndex = {
     {
       group: 1,
       heading: 'Fernbrook <Quarterly> "One"',
-      itemUrl: 'https://oeq.example.edu/items/u1/0/', uuid: 'u1', version: 1,
-      issues: [{ label: 'Issue 1 (1971)', url: 'https://oeq.example.edu/items/u1/0/FQ_No2%263.pdf' }],
+      itemUrl: 'https://oeq.example.edu/items/u1/0/', uuid: 'u1', version: 1, status: 'live',
+      issues: [
+        {
+          label: 'Issue 1 (1971)',
+          url: 'https://oeq.example.edu/items/u1/0/FQ_No2%263.pdf',
+          file: 'FQ_No2&3.pdf',
+          years: { from: 1971, to: 1971 },
+        },
+      ],
     },
   ],
   heldBack: [],
@@ -18,6 +25,18 @@ const index: SeriesIndex = {
   missingCount: 0,
 };
 const page = { title: 'Fernbrook & Co. index', description: 'Every volume <b>so far</b>.', groups: 'volumes' };
+
+describe('renderIndex with full-text search', () => {
+  it('points the script at the search data only when there is some', () => {
+    expect(renderIndex(index, page, true)['index.html']).toContain('data-search="search-data.json.gz"');
+    expect(renderIndex(index, page)['index.html']).not.toContain('data-search');
+  });
+  it('styles the search box, its results and the highlight', () => {
+    const css = renderIndex(index, page, true)['index.css'];
+    expect(css).toContain('.search ');
+    expect(css).toContain('mark {');
+  });
+});
 
 describe('renderIndex', () => {
   const files = renderIndex(index, page);

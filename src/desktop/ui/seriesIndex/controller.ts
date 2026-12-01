@@ -36,6 +36,25 @@ export function createIndexController(options: IndexControllerOptions) {
     if (!exited) options.render(state);
   };
 
+  /** Build the preview for `id`, with the search folder when one is chosen. Only the newest request applies. */
+  const previewWith = async (id: string): Promise<void> => {
+    const mine = ++previewRequest;
+    set({ templateId: id, loading: true, preview: null, done: [], error: null });
+    try {
+      const preview = await options.api.indexPreview({
+        instanceId: options.instanceId,
+        templateId: id,
+        ...(state.searchFolder !== null ? { searchPdfs: state.searchFolder } : {}),
+        ...options.source,
+      });
+      if (mine !== previewRequest) return;
+      set({ preview, loading: false });
+    } catch (err) {
+      if (mine !== previewRequest) return;
+      set({ loading: false, error: errorMessage(err) });
+    }
+  };
+
   return {
     state: () => state,
 
@@ -48,20 +67,25 @@ export function createIndexController(options: IndexControllerOptions) {
     },
 
     async setTemplate(id: string): Promise<void> {
-      const mine = ++previewRequest;
-      set({ templateId: id, loading: true, preview: null, done: [], error: null });
-      try {
-        const preview = await options.api.indexPreview({
-          instanceId: options.instanceId,
-          templateId: id,
-          ...options.source,
-        });
-        if (mine !== previewRequest) return;
-        set({ preview, loading: false });
-      } catch (err) {
-        if (mine !== previewRequest) return;
-        set({ loading: false, error: errorMessage(err) });
-      }
+      await previewWith(id);
+    },
+
+    /**
+     * "Choose the folder of PDFs…": the full-text search reads the listed
+     * issues from it. The preview is built again with it, since the search
+     * file is part of the build that will be saved or uploaded.
+     */
+    async chooseSearchFolder(): Promise<void> {
+      const folder = await options.api.chooseFolder();
+      if (folder === null) return;
+      set({ searchFolder: folder });
+      if (state.templateId !== null) await previewWith(state.templateId);
+    },
+
+    /** No full-text search after all: preview again without it. */
+    async clearSearchFolder(): Promise<void> {
+      set({ searchFolder: null });
+      if (state.templateId !== null) await previewWith(state.templateId);
     },
 
     setSaveFiles(on: boolean): void {

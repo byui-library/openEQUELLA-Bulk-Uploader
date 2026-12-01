@@ -29,6 +29,12 @@ export interface IndexPreview {
   existing: ExistingView;
   /** Built from batch records: the rows their runs did not create. Empty for a search of the collection. */
   notCreated: NotCreatedRow[];
+  /**
+   * The full-text search, when a folder of PDFs was given: core's own lines
+   * (build.ts#searchLines), and whether any listed file was missing,
+   * duplicated or unreadable -- shown as an alert. Null without search.
+   */
+  search: { lines: string[]; failed: boolean } | null;
 }
 
 export type { NotCreatedRow };
@@ -595,7 +601,9 @@ export interface OeqApi {
    * collection, with no search of it -- and refused when they were made on
    * another site. With `collectionUuid`, from a search of that collection.
    */
-  indexPreview(args: { instanceId: string; templateId: string } & IndexSourceArgs): Promise<IndexPreview>;
+  indexPreview(
+    args: { instanceId: string; templateId: string; /** Add full-text search from the PDFs in this folder. */ searchPdfs?: string } & IndexSourceArgs,
+  ): Promise<IndexPreview>;
   /** Pick batch records to build an index from. Several allowed; empty if cancelled. */
   chooseIndexRecords(): Promise<string[]>;
   indexSaveFiles(args: { buildId: string; dir: string; replace: boolean }): Promise<IndexSaveResult>;

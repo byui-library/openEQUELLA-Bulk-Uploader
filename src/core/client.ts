@@ -265,6 +265,18 @@ export function escapeWhereValue(value: string): string {
   return value.replace(/'/g, "''");
 }
 
+/**
+ * An item record's status, or a throw: a record that carries none must never
+ * read as "not a draft" or "not live". One check for every reader of a status.
+ */
+function statusOf(record: Record<string, unknown>, uuid: string): string {
+  const status = record['status'];
+  if (typeof status !== 'string' || status === '') {
+    throw new ApiError(`openEQUELLA's record of item ${uuid} did not say its status.`, 0, '');
+  }
+  return status;
+}
+
 export class OeqClient {
   constructor(
     private readonly baseUrl: string,
@@ -703,11 +715,25 @@ export class OeqClient {
    * status throws too, rather than reading as "not a draft".
    */
   async getItemStatus(uuid: string, version: number): Promise<string> {
-    const status = (await this.getItemBean(uuid, version))['status'];
-    if (typeof status !== 'string' || status === '') {
-      throw new ApiError(`openEQUELLA's record of item ${uuid} did not say its status.`, 0, '');
+    return statusOf(await this.getItemBean(uuid, version), uuid);
+  }
+
+  /**
+   * The item's LATEST version and its status: `GET /api/item/{uuid}/latest`
+   * (production, 2026-12-01: 200 with `version` and `status`). For a listing
+   * that links to `/items/{uuid}/0/` -- the latest version -- both matter
+   * together: a version written down earlier is archived as soon as a newer
+   * one exists, so its status is wrong for the listing AND editing it (the
+   * index link) would edit the archived copy. Throws as `getItemStatus` does.
+   */
+  async getLatestItem(uuid: string): Promise<{ version: number; status: string }> {
+    const res = await this.request(`/api/item/${encodeURIComponent(uuid)}/latest`);
+    const body = (await res.json()) as Record<string, unknown>;
+    const status = statusOf(body, uuid);
+    if (typeof body['version'] !== 'number') {
+      throw new ApiError(`openEQUELLA's record of item ${uuid} did not say its version.`, 0, '');
     }
-    return status;
+    return { version: body['version'], status };
   }
 
   /**

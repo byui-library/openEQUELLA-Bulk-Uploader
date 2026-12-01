@@ -114,6 +114,57 @@ describe('publishIndex', () => {
     });
   });
 
+  it('uploads and attaches the search data when the build has some', async () => {
+    const f = fake();
+    const data = new Uint8Array([0x1f, 0x8b, 1]);
+    await publishIndex(f.client, {
+      collectionUuid: 'c1',
+      record,
+      files: { ...files, 'search-data.json.gz': data },
+      existing: { kind: 'none' },
+      draft: true,
+    });
+    expect(f.state.uploads).toEqual(['index.html', 'index.css', 'index.js', 'search-data.json.gz']);
+    expect((f.state.created as { attachments: { filename: string }[] }).attachments.map((a) => a.filename)).toEqual([
+      'index.html',
+      'index.css',
+      'index.js',
+      'search-data.json.gz',
+    ]);
+  });
+
+  it('a rebuild WITHOUT search drops a stale search file, keeping every other attachment', async () => {
+    const f = fake([], undefined, [
+      { type: 'file', filename: 'index.html', uuid: 'keep-html' },
+      { type: 'file', filename: 'search-data.json.gz', uuid: 'stale-search' },
+      { type: 'url', url: 'https://example.org', uuid: 'keep-url' },
+    ]);
+    await publishIndex(f.client, {
+      collectionUuid: 'c1',
+      record,
+      files,
+      existing: { kind: 'one', uuid: 'a', version: 2, status: 'live' },
+      draft: true,
+    });
+    const edited = f.state.edited as { bean: { attachments: { filename?: string; uuid: string }[] } };
+    expect(edited.bean.attachments.some((a) => a.uuid === 'stale-search')).toBe(false);
+    expect(edited.bean.attachments.some((a) => a.uuid === 'keep-url')).toBe(true);
+    expect(edited.bean.attachments.find((a) => a.filename === 'index.html')!.uuid).toBe('keep-html');
+  });
+
+  it('a rebuild WITH search keeps the search file attachment uuid', async () => {
+    const f = fake([], undefined, [{ type: 'file', filename: 'search-data.json.gz', uuid: 'keep-search' }]);
+    await publishIndex(f.client, {
+      collectionUuid: 'c1',
+      record,
+      files: { ...files, 'search-data.json.gz': new Uint8Array([1]) },
+      existing: { kind: 'one', uuid: 'a', version: 2, status: 'live' },
+      draft: true,
+    });
+    const edited = f.state.edited as { bean: { attachments: { filename?: string; uuid: string }[] } };
+    expect(edited.bean.attachments.find((a) => a.filename === 'search-data.json.gz')!.uuid).toBe('keep-search');
+  });
+
   it('updates the one existing item in place, keeping attachment uuids and anything else attached', async () => {
     const f = fake();
     const r = await publishIndex(f.client, {

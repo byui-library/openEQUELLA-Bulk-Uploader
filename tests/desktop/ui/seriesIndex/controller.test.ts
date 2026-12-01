@@ -16,6 +16,7 @@ const preview = (over: Partial<IndexPreview> = {}): IndexPreview => ({
   existing: { kind: 'none' },
   labels: { part: 'issue', parts: 'issues', group: 'volume', groups: 'volumes' },
   notCreated: [],
+  search: null,
   ...over,
 });
 
@@ -324,5 +325,55 @@ describe('where the index flow reads from', () => {
     await c.start();
     await c.setTemplate('sre');
     expect(asked).toEqual([{ instanceId: 'i', templateId: 'sre', collectionUuid: 'c1' }]);
+  });
+});
+
+describe('full-text search in the index flow', () => {
+  const flow = (folder: string | null) => {
+    const asked: Record<string, unknown>[] = [];
+    const api = {
+      indexTemplates: async () => [{ id: 'sre', label: 'Snake River Echoes' }],
+      indexPreview: async (args: Record<string, unknown>) => (asked.push(args), preview()),
+      chooseFolder: async () => folder,
+    } as unknown as OeqApi;
+    const c = createIndexController({ api, instanceId: 'i', source: { collectionUuid: 'c1' }, onExit: () => {}, render: () => {} });
+    return { c, asked };
+  };
+
+  it('choosing the folder of PDFs previews again, with it', async () => {
+    const { c, asked } = flow('C:/pdfs');
+    await c.start();
+    await c.setTemplate('sre');
+    await c.chooseSearchFolder();
+    expect(c.state().searchFolder).toBe('C:/pdfs');
+    expect(asked.map((a) => a['searchPdfs'])).toEqual([undefined, 'C:/pdfs']);
+  });
+
+  it('removing it previews again, without', async () => {
+    const { c, asked } = flow('C:/pdfs');
+    await c.start();
+    await c.setTemplate('sre');
+    await c.chooseSearchFolder();
+    await c.clearSearchFolder();
+    expect(c.state().searchFolder).toBeNull();
+    expect('searchPdfs' in asked[2]!).toBe(false);
+  });
+
+  it('a cancelled folder picker changes nothing, and asks nothing', async () => {
+    const { c, asked } = flow(null);
+    await c.start();
+    await c.setTemplate('sre');
+    await c.chooseSearchFolder();
+    expect(c.state().searchFolder).toBeNull();
+    expect(asked).toHaveLength(1);
+  });
+
+  it('a folder chosen before a template waits for the template', async () => {
+    const { c, asked } = flow('C:/pdfs');
+    await c.start();
+    await c.chooseSearchFolder();
+    expect(asked).toEqual([]);
+    await c.setTemplate('sre');
+    expect(asked[0]!['searchPdfs']).toBe('C:/pdfs');
   });
 });

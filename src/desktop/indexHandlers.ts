@@ -1,6 +1,8 @@
 // src/desktop/indexHandlers.ts
 import { randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import type { IpcMain } from 'electron';
+import { readPdf } from '../core/extract/readers/pdf.js';
 import { CHANNELS, type IndexPreview, type IndexSaveResult, type IndexUploadResult, type OeqApi } from './ipc.js';
 import type { CollectionItem, CollectionSummary, CurrentUser } from '../core/client.js';
 import type { SchemaInfo } from '../core/discovery.js';
@@ -8,7 +10,7 @@ import { assertNotGuest } from '../core/identity.js';
 import { ValidationError } from '../core/errors.js';
 import { describeReason } from '../core/errorReason.js';
 import { listTemplates, loadTemplate, type TemplateSummary } from '../core/extract/templates.js';
-import { buildIndex, resolveIndexSchema, resolveIndexSource, type IndexBuild } from '../core/seriesIndex/build.js';
+import { buildIndex, resolveIndexSchema, resolveIndexSource, searchLines, type IndexBuild } from '../core/seriesIndex/build.js';
 import { saveIndexFiles } from '../core/seriesIndex/files.js';
 import { findExistingIndex, publishIndex, type IndexClient } from '../core/seriesIndex/publish.js';
 import { itemUrl } from '../core/seriesIndex/collect.js';
@@ -33,6 +35,8 @@ export type IndexConnection = {
     getCollection(uuid: string): Promise<CollectionSummary>;
     getSchema(uuid: string): Promise<SchemaInfo>;
     searchCollection(collectionUuid: string, opts?: { where?: string }): Promise<CollectionItem[]>;
+    /** A batch record build reads each item's CURRENT status (build.ts#withCurrentStatus). */
+    getLatestItem(uuid: string): Promise<{ version: number; status: string }>;
   };
   baseUrl: string;
   /** The schema Setup read for this site, for a collection that names none. */
@@ -49,12 +53,33 @@ export interface IndexHandlerDeps {
   templatesDir?: string;
   connect(instanceId: string): Promise<IndexConnection>;
   newId?: () => string;
+  /** A PDF's page texts. Defaults to the extractor's reader; tests count calls. */
+  readPages?: (path: string) => Promise<string[]>;
+}
+
+/**
+ * A PDF's page texts, remembered while the file is unchanged (same size and
+ * modified time). Reading the Snake River Echoes series takes about 24
+ * seconds, and choosing a folder, removing it or switching template each
+ * preview again: without this, every one of those re-read every PDF.
+ */
+function rememberingPages(read: (path: string) => Promise<string[]>): (path: string) => Promise<string[]> {
+  const seen = new Map<string, { size: number; mtimeMs: number; pages: string[] }>();
+  return async (path) => {
+    const { size, mtimeMs } = await stat(path);
+    const known = seen.get(path);
+    if (known !== undefined && known.size === size && known.mtimeMs === mtimeMs) return known.pages;
+    const pages = await read(path);
+    seen.set(path, { size, mtimeMs, pages });
+    return pages;
+  };
 }
 
 type IndexItem = { uuid: string; version: number; status: string };
 
 export function createIndexHandlers(deps: IndexHandlerDeps) {
   const newId = deps.newId ?? randomUUID;
+  const readPages = rememberingPages(deps.readPages ?? (async (path) => (await readPdf(path)).pages ?? []));
   let held: {
     id: string;
     build: IndexBuild;
@@ -138,6 +163,7 @@ export function createIndexHandlers(deps: IndexHandlerDeps) {
         source,
         profile,
         schema,
+        ...(args.searchPdfs ? { searchPdfs: { folder: args.searchPdfs, readPages } } : {}),
       });
       const id = newId();
       const e = build.existing;
@@ -166,6 +192,13 @@ export function createIndexHandlers(deps: IndexHandlerDeps) {
           status: n.status,
           ...(n.error !== undefined ? { error: n.error } : {}),
         })),
+        search: (() => {
+          const lines = searchLines(build);
+          // Core decides what needs attention, with the wording (build.ts#searchLines).
+          return build.search === null
+            ? null
+            : { lines: lines.map((l) => l.text), failed: lines.some((l) => l.alert) };
+        })(),
       };
     },
 

@@ -441,6 +441,15 @@ export async function startMockServer(): Promise<MockServer> {
         return send(res, 200, '');
       }
 
+      // The latest version: the highest-numbered one the mock holds.
+      const latestAt = /^\/api\/item\/([^/]+)\/latest\/?$/.exec(path);
+      if (latestAt && req.method === 'GET') {
+        const versions = state.collectionItems.filter((i) => i.uuid === latestAt[1]);
+        if (versions.length === 0) return send(res, 404, { error: 'not found' });
+        const latest = versions.reduce((a, b) => (b.version > a.version ? b : a));
+        return send(res, 200, { uuid: latest.uuid, version: latest.version, status: latest.status });
+      }
+
       const itemAt = /^\/api\/item\/([^/]+)\/(\d+)\/?$/.exec(path);
       if (itemAt && req.method === 'GET') {
         const found = state.collectionItems.find((i) => i.uuid === itemAt[1] && i.version === Number(itemAt[2]));
