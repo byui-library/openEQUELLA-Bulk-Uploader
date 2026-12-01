@@ -78,7 +78,7 @@ export const INDEX_FILE_NAMES = ['index.html', 'index.css', 'index.js'] as const
 export type IndexFileName = (typeof INDEX_FILE_NAMES)[number];
 /** The full-text search data: binary (gzip), and present only when search was built. */
 export const SEARCH_DATA_NAME = 'search-data.json.gz';
-export type IndexFiles = Record<IndexFileName, string> & { [SEARCH_DATA_NAME]?: Uint8Array };
+export type IndexFiles = Record<IndexFileName, string> & { [SEARCH_DATA_NAME]?: Uint8Array<ArrayBuffer> };
 /** Every file this build has, page files first. */
 export const indexFileNames = (files: IndexFiles): string[] => [
   ...INDEX_FILE_NAMES,

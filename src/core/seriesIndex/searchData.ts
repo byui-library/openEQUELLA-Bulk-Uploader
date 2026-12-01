@@ -82,7 +82,7 @@ export async function buildSearchData(
   labels: SequenceLabels,
   folder: string,
   readPages: (path: string) => Promise<string[]> = readPagesOf,
-): Promise<{ data: Uint8Array; report: SearchReport }> {
+): Promise<{ data: Uint8Array<ArrayBuffer>; report: SearchReport }> {
   const pdfs = await findPdfs(folder);
   const report: SearchReport = {
     issues: 0,
