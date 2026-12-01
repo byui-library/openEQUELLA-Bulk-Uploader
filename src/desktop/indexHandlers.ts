@@ -8,7 +8,7 @@ import { assertNotGuest } from '../core/identity.js';
 import { ValidationError } from '../core/errors.js';
 import { describeReason } from '../core/errorReason.js';
 import { listTemplates, loadTemplate, type TemplateSummary } from '../core/extract/templates.js';
-import { buildIndex, resolveIndexSchema, resolveIndexSource, type IndexBuild } from '../core/seriesIndex/build.js';
+import { buildIndex, resolveIndexSchema, resolveIndexSource, searchLines, type IndexBuild } from '../core/seriesIndex/build.js';
 import { saveIndexFiles } from '../core/seriesIndex/files.js';
 import { findExistingIndex, publishIndex, type IndexClient } from '../core/seriesIndex/publish.js';
 import { itemUrl } from '../core/seriesIndex/collect.js';
@@ -138,6 +138,7 @@ export function createIndexHandlers(deps: IndexHandlerDeps) {
         source,
         profile,
         schema,
+        ...(args.searchPdfs ? { searchPdfs: { folder: args.searchPdfs } } : {}),
       });
       const id = newId();
       const e = build.existing;
@@ -166,6 +167,14 @@ export function createIndexHandlers(deps: IndexHandlerDeps) {
           status: n.status,
           ...(n.error !== undefined ? { error: n.error } : {}),
         })),
+        search:
+          build.search === null
+            ? null
+            : {
+                lines: searchLines(build),
+                failed:
+                  build.search.missing.length + build.search.duplicated.length + build.search.unreadable.length > 0,
+              },
       };
     },
 

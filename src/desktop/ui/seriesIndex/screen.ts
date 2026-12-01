@@ -66,6 +66,13 @@ function previewMarkup(s: IndexFlowState, p: IndexPreview): string {
     <p>${plural(p.volumes.length, L.group, L.groups)}, ${plural(p.issueCount, L.part, L.parts)}.</p>
     ${gaps ? `<p class="note">${escapeHtml(gaps)}</p>` : ''}
     ${held}${notCreated}${left}${volumes}
+    ${
+      p.search === null
+        ? ''
+        : `<ul class="${p.search.failed ? 'warning-group ' : ''}search-lines"${p.search.failed ? ' role="alert"' : ''}>${p.search.lines
+            .map((l) => `<li>${escapeHtml(l)}</li>`)
+            .join('')}</ul>`
+    }
     <fieldset>
       <legend>Where should it go?</legend>
       <label><input type="checkbox" id="index-save-files"${dis} ${s.saveFiles ? 'checked' : ''}> Save as files for a web server</label>
@@ -79,6 +86,28 @@ function previewMarkup(s: IndexFlowState, p: IndexPreview): string {
       }
     </fieldset>
     <div class="button-row"><button id="index-build" type="button" ${canBuild(s) ? '' : 'disabled'}>${s.working ? 'Building…' : 'Build'}</button></div>`;
+}
+
+/**
+ * "Full-text search (optional)": the folder of issue PDFs the search reads.
+ * Choosing or removing it previews again (controller), so what is saved or
+ * uploaded is always what the preview described.
+ */
+function searchMarkup(s: IndexFlowState): string {
+  const dis = isBusy(s) ? ' disabled' : '';
+  return `
+    <fieldset>
+      <legend>Full-text search (optional)</legend>
+      <p class="hint">Adds a search of every page of every listed issue to the index page. Each issue's PDF is
+      found in this folder by its file name. Nothing is downloaded.</p>
+      <button id="index-search-folder"${dis} type="button">Choose the folder of PDFs…</button>
+      ${
+        s.searchFolder === null
+          ? ''
+          : ` <span class="path">${escapeHtml(s.searchFolder)}</span>
+      <button id="index-search-clear"${dis} type="button" class="link-button">Remove</button>`
+      }
+    </fieldset>`;
 }
 
 export function indexFlowMarkup(s: IndexFlowState): string {
@@ -99,7 +128,8 @@ export function indexFlowMarkup(s: IndexFlowState): string {
       <p class="hint">One page listing every volume in this collection, each linking to its item and its issues to their files.</p>
       <p class="hint">${escapeHtml(sourceHint(s.source))}</p>
       ${templates}
-      ${s.loading ? `<p class="note">${'recordPaths' in s.source ? 'Reading the batch records…' : 'Searching the collection…'}</p>` : ''}
+      ${searchMarkup(s)}
+      ${s.loading ?`<p class="note">${'recordPaths' in s.source ? 'Reading the batch records…' : 'Searching the collection…'}</p>` : ''}
       ${s.preview ? previewMarkup(s, s.preview) : ''}
       ${s.done.map((d) => `<p class="note">${escapeHtml(d)}</p>`).join('')}
       ${s.error ? `<p class="error" role="alert">${escapeHtml(s.error)}</p>` : ''}
@@ -120,6 +150,8 @@ export function renderIndexFlow(root: HTMLElement, s: IndexFlowState, c: IndexCo
   on('index-publish', 'change', () => c.setDraft(false));
   on('index-link-volumes', 'change', (el) => c.setLinkVolumes(el.checked));
   on('index-folder', 'click', () => void c.chooseFolder());
+  on('index-search-folder', 'click', () => void c.chooseSearchFolder());
+  on('index-search-clear', 'click', () => void c.clearSearchFolder());
   on('index-build', 'click', () => void c.build());
   on('index-back', 'click', () => c.exit());
 }

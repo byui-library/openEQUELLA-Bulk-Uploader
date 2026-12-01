@@ -16,6 +16,8 @@ export interface IndexFlowState {
   draft: boolean;
   /** Add a link to the index as every listed volume's first attachment. */
   linkVolumes: boolean;
+  /** The folder of issue PDFs the full-text search reads; null = no search. */
+  searchFolder: string | null;
   working: boolean;
   done: string[];
   error: string | null;
@@ -33,6 +35,7 @@ export function initialIndexState(source: IndexSourceArgs = { collectionUuid: ''
     upload: false,
     draft: true,
     linkVolumes: false,
+    searchFolder: null,
     working: false,
     done: [],
     error: null,
