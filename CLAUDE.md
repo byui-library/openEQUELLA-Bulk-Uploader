@@ -201,8 +201,9 @@ CDP with `--user-data-dir` pointed at a scratch folder: **the dev and packaged
 builds share `%APPDATA%\oeq-bulk-uploader`**, so a hand test without it
 writes into the store the operator's installed copy is using.
 
-**Publishing a batch's drafts is BUILT and REVIEWED on `feature/publish-drafts`**
-(2026-11-30, not yet merged, released or run live;
+**Publishing a batch's drafts is BUILT, REVIEWED and LIVE-TESTED on
+`feature/publish-drafts`** (2026-11-30; live on content-test 2026-12-01 --
+both the Results and the past-batch routes; not yet merged or released;
 [spec](docs/superpowers/specs/2026-11-30-publish-drafts-design.md)). The
 Snake River Echoes series is on production as 39 drafts plus the index
 item, and openEQUELLA's bulk "Make live" failed on every one (see the Key
@@ -212,10 +213,10 @@ batch…". One core flow (`core/publishDrafts.ts`): `readPublishBatch` (no
 request; another site refused), `planBatch` (every status read from
 openEQUELLA, never the record), `publishDrafts` (submit, then READ BACK).
 An item that could not be read is never touched and FAILS the run. **Next:
-the live proof** -- content-test's 36 drafts first (operator to approve),
-then production from `extracted Production.content.byui.edu.index.json`.
-Then the LIMB Gallery search interview resumes (paused at "items without a
-PDF"; decisions so far in the handoff).
+production**, run by the operator from
+`extracted Production.content.byui.edu.index.json` with the Snake River
+Echoes template; then PR, merge, release. The LIMB Gallery search is on
+`feature/series-search` (Phase 1 spec awaiting review).
 
 **v1.2.2 fixes password sign-in, which is BROKEN in v1.2.1 and earlier at
 both BYU-Idaho sites**, because openEQUELLA now refuses the old query-string
@@ -679,10 +680,13 @@ shape, never as a value the code may assume.
   2026-11-30, it failed on every Snake River Echoes draft with *"The item is
   required to be in one of [archived] for this operation"*, and the bulk list
   offers no submit. A draft goes live through `POST
-  /api/item/{uuid}/{version}/action/submit` -- in a collection with no
-  moderation workflow, by inference not yet a live measurement; in one with
-  a workflow it goes into moderation instead, which is why the tool reads
-  each item back rather than assume.
+  /api/item/{uuid}/{version}/action/submit` -- CONFIRMED on content-test,
+  2026-12-01: a starter-kit draft in Special Collections (no moderation
+  workflow) read back `live`, and a signed-out GET saw `status: live` and
+  opened its file. In a collection with a workflow it would go into
+  moderation instead (not measured), which is why the tool reads each item
+  back rather than assume. Running "Publish a past batch…" on the same
+  record afterwards asked nothing and reported it already published.
 - **Signed-out search lists DRAFTS, titles included.** Measured 2026-11-30 on
   both sites: an anonymous `/api/search2` returned draft items (on
   content-test, obituary drafts with names). Anything built for the public
