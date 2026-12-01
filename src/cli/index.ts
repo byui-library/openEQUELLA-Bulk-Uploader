@@ -26,6 +26,7 @@ import { OeqError, ValidationError } from '../core/errors.js';
 import { rowLabel, type ItemState } from '../core/types.js';
 import { runExtract, type ExtractCliOptions } from './extract.js';
 import { indexAction, type IndexCliOptions } from './indexPage.js';
+import { publishAction, type PublishCliOptions } from './publish.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -932,6 +933,20 @@ export function buildProgram(env: Env = process.env): Command {
     )
     .action(async (o: IndexCliOptions) => {
       process.exitCode = await indexAction(o, env);
+    });
+
+  program
+    .command('publish')
+    .description(
+      'Publish the drafts one batch created -- the items its batch record or job file lists, never a search. ' +
+        'Reads each item first, asks once, then reports what each item is afterwards.',
+    )
+    .option('--from-record <file...>', 'batch records written by `run --index-record` (a past batch)')
+    .option('--manifest <file>', "a run's job file")
+    .option('--template <path>', "a template with an \"index\" section: also offer the series' index item")
+    .option('--yes', 'publish without asking')
+    .action(async (o: PublishCliOptions) => {
+      process.exitCode = await publishAction(o, env);
     });
 
   return program;

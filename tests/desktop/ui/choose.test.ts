@@ -6,6 +6,7 @@ import {
   type ChooseProps,
 } from '../../../src/desktop/ui/screens/choose.js';
 import { FakeElement } from '../../helpers/fakeDom.js';
+import { idlePublish } from '../../../src/desktop/ui/publishPanel.js';
 
 /**
  * The collection section is asserted as the markup it produces, not as a DOM:
@@ -36,7 +37,30 @@ const props = (over: Partial<ChooseProps> = {}): ChooseProps => ({
   onSignOut: () => {},
   onBuildIndex: () => {},
   onBuildIndexFromRecords: () => {},
+  onPublishPast: () => {},
+  publishPast: null,
+  publish: idlePublish(),
+  onPublishPastTemplate: () => {},
+  onPublishPastRun: () => {},
+  onPublishPastClose: () => {},
   ...over,
+});
+
+describe("Choose's Publish a past batch…", () => {
+  it('is offered with no collection chosen, and the panel appears once records are chosen', () => {
+    const closed = new FakeElement();
+    renderChoose(closed as unknown as HTMLElement, props());
+    expect(closed.innerHTML).toContain('Publish a past batch&hellip;');
+    expect(closed.innerHTML).not.toContain('publish-past-run');
+
+    const open = new FakeElement();
+    renderChoose(
+      open as unknown as HTMLElement,
+      props({ publishPast: { records: ['C:/b/fq.oeq.index.json'], templates: [], templateId: '' } }),
+    );
+    expect(open.innerHTML).toContain('C:/b/fq.oeq.index.json');
+    expect(open.innerHTML).toContain('publish-past-run');
+  });
 });
 
 function render(over: Partial<ChooseProps> = {}): {

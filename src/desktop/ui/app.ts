@@ -5,10 +5,14 @@ import type {
   InstanceChoice,
   ModelChoice,
   PlanReport,
+  PublishSource,
   RunProgress,
   RunReport,
 } from '../ipc.js';
 import type { CurrentUser, CollectionSummary } from '../../core/client.js';
+import type { TemplateSummary } from '../../core/extract/templates.js';
+import { idlePublish, type PastBatch, type PublishState } from './publishPanel.js';
+import { DECLINED } from '../../core/publishWords.js';
 import { rowLabel, type ItemState } from '../../core/types.js';
 import { initialScreen, nextScreen, settingsReturnTo, type Screen, type ScreenEvent } from './state.js';
 import { errorMessage } from './errors.js';
@@ -64,6 +68,11 @@ declare global {
  */
 interface AppState extends BatchState {
   screen: Screen;
+  /**
+   * Choose's "Publish a past batch…" -- its records and its own publish
+   * state. Not part of any batch, so never reset by one: it lives until Close.
+   */
+  pastPublish: { past: PastBatch; publish: PublishState } | null;
   // Every site the operator has added, read from the store at startup and
   // after every save. UI_INSTANCES (what the app SHIPS with) is empty; this
   // is the real list -- see ui/instances.ts.
@@ -287,6 +296,8 @@ function initialState(): AppState {
     interruptedEntries: [],
     retrying: false,
     resultsError: null,
+    publish: idlePublish(),
+    pastPublish: null,
   };
 }
 
@@ -351,6 +362,90 @@ async function handleIndexFromRecords(): Promise<void> {
     return;
   }
   if (paths.length > 0) openIndexFlow({ recordPaths: paths });
+}
+
+/** Choose's "Publish a past batch…": pick its records, then offer the index templates. */
+async function handlePublishPast(): Promise<void> {
+  // Not over a publish that is running: its result belongs to the panel it started in.
+  if (state.pastPublish?.publish.busy) return;
+  let paths: string[];
+  try {
+    paths = await window.oeq.chooseIndexRecords();
+  } catch (err) {
+    state.chooseError = errorMessage(err);
+    render();
+    return;
+  }
+  if (paths.length === 0) return;
+  const opened = { past: { records: paths, templates: null, templateId: '' }, publish: idlePublish() };
+  state.pastPublish = opened;
+  render();
+  let templates: TemplateSummary[];
+  try {
+    templates = await window.oeq.indexTemplates();
+  } catch {
+    // The index item is optional: without the list, the batch can still be published.
+    templates = [];
+  }
+  // Only into the panel that asked: it may have been closed, or reopened on other records.
+  if (state.pastPublish === opened) {
+    state.pastPublish = { ...opened, past: { ...opened.past, templates } };
+    render();
+  }
+}
+
+/** Where a publish shows: Results' own state, or Choose's past-batch panel. */
+type PublishSlot = 'results' | 'past';
+
+function publishState(slot: PublishSlot): PublishState | null {
+  return slot === 'results' ? state.publish : (state.pastPublish?.publish ?? null);
+}
+
+/**
+ * `records` names the past-batch panel a publish started in: its result is
+ * written only while that same panel is open, never into one opened since on
+ * other records. (Its `records` array survives every update of the panel.)
+ */
+function setPublishState(slot: PublishSlot, next: PublishState, records?: readonly string[]): void {
+  if (slot === 'results') state.publish = next;
+  else if (state.pastPublish !== null && (records === undefined || state.pastPublish.past.records === records)) {
+    state.pastPublish = { ...state.pastPublish, publish: next };
+  } else return;
+  render();
+}
+
+/**
+ * Read the batch, ask the ONE question core words (naming the site, the
+ * count, and that a collection with no moderation step puts them live at
+ * once), then publish and show what each item IS now. Nothing is sent
+ * before the operator agrees, and a batch with no drafts asks nothing.
+ */
+async function runPublish(slot: PublishSlot, source: PublishSource, templateId?: string): Promise<void> {
+  // Not open, or already running.
+  if (publishState(slot)?.busy !== false) return;
+  const site = currentInstance();
+  const records = slot === 'past' ? state.pastPublish?.past.records : undefined;
+  setPublishState(slot, { ...idlePublish(), busy: true }, records);
+  const done = (patch: Partial<PublishState>) => setPublishState(slot, { ...idlePublish(), ...patch }, records);
+  try {
+    const preview = await window.oeq.publishPreview({
+      instanceId: state.instanceId,
+      siteName: site ? `${site.label} (${site.baseUrl})` : state.instanceId,
+      source,
+      ...(templateId !== undefined ? { templateId } : {}),
+    });
+    if (preview.kind === 'nothing') {
+      done({ lines: preview.lines, failed: preview.failed });
+      return;
+    }
+    if (!window.confirm(preview.question)) {
+      done({ lines: [DECLINED] });
+      return;
+    }
+    done(await window.oeq.publishRun({ publishId: preview.publishId }));
+  } catch (err) {
+    done({ error: errorMessage(err) });
+  }
 }
 
 function render(): void {
@@ -455,6 +550,23 @@ function render(): void {
         onSignOut: handleSignOut,
         onBuildIndex: openCollectionIndexFlow,
         onBuildIndexFromRecords: () => void handleIndexFromRecords(),
+        publishPast: state.pastPublish?.past ?? null,
+        publish: state.pastPublish?.publish ?? idlePublish(),
+        onPublishPast: () => void handlePublishPast(),
+        onPublishPastTemplate: (id) => {
+          const open = state.pastPublish;
+          if (open !== null) state.pastPublish = { ...open, past: { ...open.past, templateId: id } };
+        },
+        onPublishPastRun: () => {
+          const past = state.pastPublish?.past;
+          if (past) void runPublish('past', { recordPaths: past.records }, past.templateId || undefined);
+        },
+        onPublishPastClose: () => {
+          // Not mid-publish: the question and the result belong to this panel.
+          if (state.pastPublish?.publish.busy) return;
+          state.pastPublish = null;
+          render();
+        },
         onExtract: () => {
           // The extract flow owns its own state and render loop; app.ts hands
           // over the root element and gets it back on exit. Deliberately not
@@ -543,6 +655,12 @@ function render(): void {
           onAnotherBatch: handleAnotherBatch,
           onBuildIndex: openCollectionIndexFlow,
           onBuildIndexFromRecord: (path) => openIndexFlow({ recordPaths: [path] }),
+          uploadedAsDrafts: state.itemState === 'draft',
+          publish: state.publish,
+          onPublishDrafts: () => {
+            const manifestPath = state.reviewPlan?.manifestPath;
+            if (manifestPath) void runPublish('results', { manifestPath });
+          },
           // Both non-destructive, both the same handlers Choose uses. Done was
           // a dead end: another spreadsheet, a collection link, and nothing
           // else -- so changing a setting or moving to another site meant
@@ -2086,6 +2204,9 @@ function handleProgress(p: RunProgress): void {
 async function finishRun(manifestPath: string, report: RunReport): Promise<void> {
   state.runReport = report;
   state.resultsError = null;
+  // THE one reset of Results' publish state, for every run and every retry:
+  // a publish result describes the batch as it was before this run.
+  state.publish = idlePublish();
   try {
     const manifest = await window.oeq.loadManifest(manifestPath);
     state.interruptedEntries = manifest.entries

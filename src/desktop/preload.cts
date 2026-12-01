@@ -84,6 +84,8 @@ const CHANNELS = {
   indexUpload: 'oeq:indexUpload',
   indexLinkVolumes: 'oeq:indexLinkVolumes',
   chooseIndexRecords: 'oeq:chooseIndexRecords',
+  publishPreview: 'oeq:publishPreview',
+  publishRun: 'oeq:publishRun',
 } as const;
 
 const invoke = <T,>(channel: string, ...args: unknown[]): Promise<T> =>
@@ -139,6 +141,8 @@ const api: OeqApi = {
   indexUpload: (args) => invoke(CHANNELS.indexUpload, args),
   indexLinkVolumes: (args) => invoke(CHANNELS.indexLinkVolumes, args),
   chooseIndexRecords: () => invoke(CHANNELS.chooseIndexRecords),
+  publishPreview: (args) => invoke(CHANNELS.publishPreview, args),
+  publishRun: (args) => invoke(CHANNELS.publishRun, args),
   // Each returns the way to stop listening -- see OeqApi.onModelProgress.
   onProgress: (cb) => subscribe<RunProgress>(CHANNELS.progress, cb),
   onModelProgress: (cb) => subscribe<ModelProgress>(CHANNELS.modelProgress, cb),

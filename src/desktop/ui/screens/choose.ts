@@ -2,6 +2,7 @@ import type { CollectionSummary } from '../../../core/client.js';
 import { filterCollections } from '../filter.js';
 import { canContinueChoose } from '../state.js';
 import { escapeHtml, keepCaret } from '../dom.js';
+import { pastBatchMarkup, type PastBatch, type PublishState } from '../publishPanel.js';
 
 export interface ChooseProps {
   /**
@@ -44,6 +45,14 @@ export interface ChooseProps {
    * each record names the collection its run went to.
    */
   onBuildIndexFromRecords(): void;
+  /** "Publish a past batch…": choose its batch records. Needs no chosen collection. */
+  onPublishPast(): void;
+  /** The chosen records, once there are some; null hides the panel. */
+  publishPast: PastBatch | null;
+  publish: PublishState;
+  onPublishPastTemplate(id: string): void;
+  onPublishPastRun(): void;
+  onPublishPastClose(): void;
   /**
    * Back to Setup for this site, clearing nothing.
    *
@@ -162,7 +171,12 @@ export function renderChoose(root: HTMLElement, props: ChooseProps): void {
         <button id="choose-index-records" type="button">
           Build an index from saved batch records&hellip;
         </button>
+        <button id="choose-publish-past" type="button">
+          Publish a past batch&hellip;
+        </button>
       </fieldset>
+
+      ${props.publishPast === null ? '' : pastBatchMarkup(props.publishPast, props.publish)}
 
       <fieldset>
         <legend>2. Spreadsheet</legend>
@@ -240,6 +254,12 @@ export function renderChoose(root: HTMLElement, props: ChooseProps): void {
   root
     .querySelector<HTMLButtonElement>('#choose-index-records')
     ?.addEventListener('click', () => props.onBuildIndexFromRecords());
+  root.querySelector<HTMLButtonElement>('#choose-publish-past')?.addEventListener('click', () => props.onPublishPast());
+  root.querySelector<HTMLSelectElement>('#publish-past-template')?.addEventListener('change', (e) => {
+    props.onPublishPastTemplate((e.target as HTMLSelectElement).value);
+  });
+  root.querySelector<HTMLButtonElement>('#publish-past-run')?.addEventListener('click', () => props.onPublishPastRun());
+  root.querySelector<HTMLButtonElement>('#publish-past-close')?.addEventListener('click', () => props.onPublishPastClose());
   root
     .querySelector<HTMLButtonElement>('#choose-site-settings')
     ?.addEventListener('click', () => props.onSiteSettings());

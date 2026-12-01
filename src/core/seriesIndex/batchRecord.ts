@@ -379,19 +379,27 @@ export async function runKeepingRecord<S>(
 }
 
 /**
- * `readBatchRecords`, refusing records made on any site but `siteUrl`: the
- * index's links are built from that site's address, so a record of another
- * would publish links to the wrong server.
+ * `readBatchRecords`, refusing records made on any site but `siteUrl`. `why`
+ * is the caller's reason, said in the refusal: for the index, its links are
+ * built from that site's address and would point at the wrong server.
  */
-export async function readBatchRecordsFor(paths: readonly string[], siteUrl: string): Promise<BatchRecord> {
+export async function readBatchRecordsFor(
+  paths: readonly string[],
+  siteUrl: string,
+  why = "the index's links would point at the wrong server",
+): Promise<BatchRecord> {
   const record = await readBatchRecords(paths);
-  if (!sameSite(record.baseUrl, siteUrl)) {
+  assertSameSite('batch record', record.baseUrl, siteUrl, why);
+  return record;
+}
+
+/** The one refusal for a batch -- record or job file -- made on another site, with the caller's reason. */
+export function assertSameSite(what: string, madeOn: string, inUse: string, why: string): void {
+  if (!sameSite(madeOn, inUse)) {
     throw new ValidationError(
-      `The batch record was made on a different site (${record.baseUrl}) from the one in use here ` +
-        `(${siteUrl}). Refusing: the index's links would point at the wrong server.`,
+      `The ${what} was made on a different site (${madeOn}) from the one in use here (${inUse}). Refusing: ${why}.`,
     );
   }
-  return record;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;

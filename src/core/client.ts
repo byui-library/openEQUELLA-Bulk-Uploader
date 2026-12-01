@@ -697,6 +697,35 @@ export class OeqClient {
   }
 
   /**
+   * The item's status (`draft`, `live`, `deleted`, ...) from its own record --
+   * the authority, never a search result or what a batch record says it was
+   * created as. An item that cannot be read throws; a record that carries no
+   * status throws too, rather than reading as "not a draft".
+   */
+  async getItemStatus(uuid: string, version: number): Promise<string> {
+    const status = (await this.getItemBean(uuid, version))['status'];
+    if (typeof status !== 'string' || status === '') {
+      throw new ApiError(`openEQUELLA's record of item ${uuid} did not say its status.`, 0, '');
+    }
+    return status;
+  }
+
+  /**
+   * Submit a draft: `POST /api/item/{uuid}/{v}/action/submit`, no body, no
+   * message. In a collection with no moderation workflow the item goes live;
+   * in one with a workflow it goes into moderation -- callers read the status
+   * back rather than assume which.
+   *
+   * NOT "Make live". That is openEQUELLA's reactivate, which refuses anything
+   * but an archived item: production, 2026-11-30, on every Snake River Echoes
+   * draft -- "The item is required to be in one of [archived] for this
+   * operation".
+   */
+  async submitItem(uuid: string, version: number): Promise<void> {
+    await this.request(`/api/item/${encodeURIComponent(uuid)}/${version}/action/submit`, { method: 'POST' });
+  }
+
+  /**
    * Replace an item's files and record IN PLACE: `PUT /api/item/{uuid}/{v}/
    * ?file={staging}` with its bean. CONFIRMED on content-test 2026-11-17: same
    * item, same version, same attachment uuids, files replaced, title changed.
