@@ -73,7 +73,20 @@ export interface SeriesIndex {
   missingCount: number;
 }
 
-/** The three files, by the names they are saved and attached under. */
+/** The three page files, by the names they are saved and attached under. */
 export const INDEX_FILE_NAMES = ['index.html', 'index.css', 'index.js'] as const;
 export type IndexFileName = (typeof INDEX_FILE_NAMES)[number];
-export type IndexFiles = Record<IndexFileName, string>;
+/** The full-text search data: binary (gzip), and present only when search was built. */
+export const SEARCH_DATA_NAME = 'search-data.json.gz';
+export type IndexFiles = Record<IndexFileName, string> & { [SEARCH_DATA_NAME]?: Uint8Array };
+/** Every file this build has, page files first. */
+export const indexFileNames = (files: IndexFiles): string[] => [
+  ...INDEX_FILE_NAMES,
+  ...(files[SEARCH_DATA_NAME] !== undefined ? [SEARCH_DATA_NAME] : []),
+];
+/**
+ * Every name the index manages as its own attachment: a rebuild replaces
+ * them, and removes one it no longer has -- a rebuild without search drops a
+ * stale search file rather than leave it describing another build.
+ */
+export const OWNED_FILE_NAMES: readonly string[] = [...INDEX_FILE_NAMES, SEARCH_DATA_NAME];
