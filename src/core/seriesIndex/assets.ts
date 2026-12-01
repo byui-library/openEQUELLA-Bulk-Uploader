@@ -35,6 +35,7 @@ section { border-top: 1px solid var(--rule); }
 .search-results h3 { font-size: 1rem; margin: 1rem 0 0.25rem; }
 .search-results li { margin: 0.25rem 0; }
 mark { background: var(--mark, #ffe58a); color: inherit; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 `;
 
 export const INDEX_JS = `(function () {
@@ -51,10 +52,15 @@ export const INDEX_JS = `(function () {
 
   // ---- Full-text search: pure functions (tested as shipped) ----
 
-  /** "quoted phrases" apart from loose words, both normalised. Parsed ONCE per search. */
+  /**
+   * "quoted phrases" apart from loose words, both normalised. Parsed ONCE per
+   * search. Curly quotes count: a phone or Word types them, and a reader who
+   * quoted a topic as the tip says must not silently get loose words.
+   */
+  var CURLY_QUOTES = /[“”„‟″]/g;
   function parseQuery(q) {
     var phrases = [];
-    var rest = String(q).replace(/"([^"]*)"/g, function (_, p) {
+    var rest = String(q).replace(CURLY_QUOTES, '"').replace(/"([^"]*)"/g, function (_, p) {
       var n = normalise(p);
       if (n !== '') phrases.push(n);
       return ' ';
@@ -230,6 +236,14 @@ export const INDEX_JS = `(function () {
   form.setAttribute('role', 'search');
   var q = field('search-input', 'Search the full text', 'search');
   q.input.placeholder = 'Words, or a "phrase in quotes"';
+  // Staff feedback: loose words match a page holding them ANYWHERE, so a
+  // topic searched without quotes buries the pages that are about it.
+  var tip = el('p', 'note',
+    'Tip: put a topic in quotes to search for it as a phrase. "county fair" finds those words side by side; ' +
+    'county fair without quotes finds every page with both words anywhere on it. ' +
+    'Results open in a new tab, so this list stays here.');
+  tip.id = 'search-tip';
+  q.input.setAttribute('aria-describedby', 'search-tip');
   var fromYear = field('search-from-year', 'From year', 'number');
   var toYear = field('search-to-year', 'To year', 'number');
   var go = el('button', '', 'Search');
@@ -242,6 +256,7 @@ export const INDEX_JS = `(function () {
   said.setAttribute('aria-live', 'polite');
   var results = el('div', 'search-results');
   form.appendChild(q.wrap);
+  form.appendChild(tip);
   form.appendChild(row);
   form.appendChild(said);
   form.appendChild(results);
@@ -298,7 +313,12 @@ export const INDEX_JS = `(function () {
       var li = el('li');
       var a = el('a', '', 'page ' + h.page);
       a.href = current.issues[h.issue].fileUrl + '#page=' + h.page;
+      // A new tab, so the results list survives -- in LIMB Gallery's iframe a
+      // plain link would replace the whole search with the PDF.
+      a.target = '_blank';
+      a.rel = 'noopener';
       if (!firstLink) firstLink = a;
+      a.appendChild(el('span', 'sr-only', ' (opens in a new tab)'));
       li.appendChild(a);
       li.appendChild(document.createTextNode(': '));
       snippet(parsed, current.pages[h.at].text, 160).forEach(function (p) {

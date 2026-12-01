@@ -56,6 +56,10 @@ describe('parsing a query', () => {
   it('separates quoted phrases from loose words, normalised', () => {
     expect(page.parseQuery('Alder  "Fernbrook DAM" flood')).toEqual({ words: ['alder', 'flood'], phrases: ['fernbrook dam'] });
   });
+  it('takes curly quotes as quotes -- a phone or Word types them, and loose words would be silently wrong', () => {
+    expect(page.parseQuery('“Fernbrook Dam” flood')).toEqual({ words: ['flood'], phrases: ['fernbrook dam'] });
+    expect(page.parseQuery('„Fernbrook Dam“')).toEqual({ words: [], phrases: ['fernbrook dam'] });
+  });
   it('ignores case and accents', () => {
     expect(page.normalise('  José   FERNÁNDEZ ')).toBe('jose fernandez');
   });
