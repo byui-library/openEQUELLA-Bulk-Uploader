@@ -1,7 +1,7 @@
 // src/core/seriesIndex/files.ts
 import { access, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { indexFileNames, type IndexFiles } from './types.js';
+import { indexFileEntries, type IndexFiles } from './types.js';
 
 /**
  * The web-server copy: the index's files in a chosen folder -- the three page
@@ -12,10 +12,10 @@ import { indexFileNames, type IndexFiles } from './types.js';
 export type SaveFilesResult = { kind: 'saved'; paths: string[] } | { kind: 'exists'; names: string[] };
 
 export async function saveIndexFiles(dir: string, files: IndexFiles, replace: boolean): Promise<SaveFilesResult> {
-  const names = indexFileNames(files);
+  const entries = indexFileEntries(files);
   if (!replace) {
     const present: string[] = [];
-    for (const name of names) {
+    for (const [name] of entries) {
       try {
         await access(join(dir, name));
         present.push(name);
@@ -26,11 +26,10 @@ export async function saveIndexFiles(dir: string, files: IndexFiles, replace: bo
     if (present.length > 0) return { kind: 'exists', names: present };
   }
   const paths: string[] = [];
-  for (const name of names) {
+  for (const [name, body] of entries) {
     const path = join(dir, name);
-    const body = files[name as keyof IndexFiles]!;
-    if (typeof body === 'string') await writeFile(path, body, 'utf8');
-    else await writeFile(path, body);
+    // Text as UTF-8; the search data as the bytes it is.
+    await writeFile(path, body, typeof body === 'string' ? 'utf8' : undefined);
     paths.push(path);
   }
   return { kind: 'saved', paths };

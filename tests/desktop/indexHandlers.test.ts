@@ -92,6 +92,26 @@ describe('index handlers: full-text search', () => {
     expect(saved.kind === 'saved' && saved.paths.some((x) => x.endsWith('search-data.json.gz'))).toBe(true);
   });
 
+  it('reads each PDF once while it is unchanged, however many times the preview is built', async () => {
+    const pdfs = await mkdtemp(join(tmpdir(), 'oeq-pdfs-'));
+    const file = join(pdfs, 'FQ_1971_Vol1_No1.pdf');
+    await writeFile(file, '%PDF-1');
+    let reads = 0;
+    const h = createIndexHandlers({
+      templatesDir: await templatesDir(),
+      connect: connect().deps,
+      readPages: async () => (reads++, ['The Fernbrook canal opened in the spring of 1971.']),
+    });
+    const ask = () => h.preview({ instanceId: 'i', templateId: 'with-index', collectionUuid: 'c1', searchPdfs: pdfs });
+    await ask();
+    await ask();
+    expect(reads).toBe(1);
+    // A changed file is read again.
+    await writeFile(file, '%PDF-1 changed');
+    await ask();
+    expect(reads).toBe(2);
+  });
+
   it('names a listed file the folder does not have, as a failure', async () => {
     const empty = await mkdtemp(join(tmpdir(), 'oeq-pdfs-'));
     const h = createIndexHandlers({ templatesDir: await templatesDir(), connect: connect().deps });

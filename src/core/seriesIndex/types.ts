@@ -79,11 +79,12 @@ export type IndexFileName = (typeof INDEX_FILE_NAMES)[number];
 /** The full-text search data: binary (gzip), and present only when search was built. */
 export const SEARCH_DATA_NAME = 'search-data.json.gz';
 export type IndexFiles = Record<IndexFileName, string> & { [SEARCH_DATA_NAME]?: Uint8Array<ArrayBuffer> };
-/** Every file this build has, page files first. */
-export const indexFileNames = (files: IndexFiles): string[] => [
-  ...INDEX_FILE_NAMES,
-  ...(files[SEARCH_DATA_NAME] !== undefined ? [SEARCH_DATA_NAME] : []),
-];
+/**
+ * Every file this build has, as [name, body], in the order built: the page
+ * files first, the search data last (`buildIndex` adds it after rendering).
+ */
+export const indexFileEntries = (files: IndexFiles): [string, string | Uint8Array<ArrayBuffer>][] =>
+  Object.entries(files).filter((e): e is [string, string | Uint8Array<ArrayBuffer>] => e[1] !== undefined);
 /**
  * Every name the index manages as its own attachment: a rebuild replaces
  * them, and removes one it no longer has -- a rebuild without search drops a

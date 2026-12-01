@@ -10,17 +10,26 @@ import { INDEX_JS } from '../../src/core/seriesIndex/assets.js';
 const page = (() => {
   const mod = { exports: {} as Record<string, unknown> };
   new Function('module', INDEX_JS)(mod);
+  type Parsed = { words: string[]; phrases: string[] };
   return mod.exports as {
     normalise(t: string): string;
-    parseQuery(q: string): { words: string[]; phrases: string[] };
-    pageMatches(q: string, t: string): boolean;
-    snippet(q: string, t: string, width: number): { text: string; mark: boolean }[];
-    search(d: unknown, q: string, f: Record<string, number | undefined>): { issue: number; page: number; at: number }[];
-    undated(d: unknown, q: string, f: Record<string, number | undefined>): number;
+    parseQuery(q: string): Parsed;
+    prepare<D>(d: D): D;
+    pageMatches(q: Parsed, norm: string): boolean;
+    snippet(q: Parsed, t: string, width: number): { text: string; mark: boolean }[];
+    search(
+      d: unknown,
+      q: Parsed,
+      f: Record<string, number | undefined>,
+    ): { hits: { issue: number; page: number; at: number }[]; undated: number };
   };
 })();
+/** The page parses a query once per search; these helpers do the same. */
+const run = (d: unknown, q: string, f: Record<string, number | undefined>) => page.search(d, page.parseQuery(q), f);
 /** The hits as issue and page; `at` (the hit's index in the data) is checked on its own. */
-const find = (d: unknown, q: string, f: Record<string, number | undefined>) => page.search(d, q, f).map(({ issue, page: p }) => ({ issue, page: p }));
+const find = (d: unknown, q: string, f: Record<string, number | undefined>) =>
+  run(d, q, f).hits.map(({ issue, page: p }) => ({ issue, page: p }));
+const snippetOf = (q: string, t: string, width: number) => page.snippet(page.parseQuery(q), t, width);
 
 const data = {
   version: 1,
@@ -90,18 +99,18 @@ describe('snippets', () => {
   const marked = (parts: { text: string; mark: boolean }[]) => parts.filter((p) => p.mark).map((p) => p.text);
 
   it('cut around the first match, say they were cut, and mark every match', () => {
-    const parts = page.snippet('flood', 'a '.repeat(200) + 'the flood came, another flood ' + 'b '.repeat(200), 80);
+    const parts = snippetOf('flood', 'a '.repeat(200) + 'the flood came, another flood ' + 'b '.repeat(200), 80);
     expect(marked(parts)).toEqual(['flood', 'flood']);
     expect(parts[0]!.text).toBe('…');
     expect(parts[parts.length - 1]!.text).toBe('…');
   });
   it('mark the original text exactly, accents and all', () => {
-    const parts = page.snippet('fernandez', 'José Fernández ran the general store.', 160);
+    const parts = snippetOf('fernandez', 'José Fernández ran the general store.', 160);
     expect(marked(parts)).toEqual(['Fernández']);
     expect(parts.map((p) => p.text).join('')).toBe('José Fernández ran the general store.');
   });
   it('mark a phrase whole', () => {
-    expect(marked(page.snippet('"fernbrook dam"', 'The Fernbrook Dam flood', 160))).toEqual(['Fernbrook Dam']);
+    expect(marked(snippetOf('"fernbrook dam"', 'The Fernbrook Dam flood', 160))).toEqual(['Fernbrook Dam']);
   });
 });
 
@@ -122,11 +131,25 @@ describe('the year filter, issue by issue', () => {
   });
 
   it('counts the matching pages a year bound left out for stating no year', () => {
-    expect(page.undated(spanning, 'flood', { fromYear: 1900 })).toBe(1);
-    expect(page.undated(spanning, 'flood', {})).toBe(0);
+    expect(run(spanning, 'flood', { fromYear: 1900 }).undated).toBe(1);
+    expect(run(spanning, 'flood', {}).undated).toBe(0);
   });
 
   it("gives each hit its index in the data, so showing it needs no second pass", () => {
-    expect(page.search(data, 'jose', {})).toEqual([{ issue: 1, page: 5, at: 2 }]);
+    expect(run(data, 'jose', {}).hits).toEqual([{ issue: 1, page: 5, at: 2 }]);
+  });
+});
+
+describe('preparing the data once', () => {
+  it('finds exactly the same pages from text normalised at load as from text normalised per query', () => {
+    const prepared = page.prepare(JSON.parse(JSON.stringify(data)));
+    for (const q of ['springs flood', '"fernbrook dam"', 'jose fernandez', 'nothing at all']) {
+      expect(run(prepared, q, {})).toEqual(run(data, q, {}));
+    }
+  });
+
+  it('matches a parsed query against normalised text only', () => {
+    expect(page.pageMatches(page.parseQuery('JOSÉ'), page.normalise('José Fernández'))).toBe(true);
+    expect(page.pageMatches(page.parseQuery(''), 'anything')).toBe(false);
   });
 });

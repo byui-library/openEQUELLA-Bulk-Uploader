@@ -5,7 +5,7 @@ import { ValidationError } from '../errors.js';
 import { buildMetadataXml, mergeMetadataXml } from '../metadata.js';
 import { isListed } from './collect.js';
 import type { IndexRecord } from './record.js';
-import { indexFileNames, OWNED_FILE_NAMES, type IndexFiles } from './types.js';
+import { indexFileEntries, OWNED_FILE_NAMES, type IndexFiles } from './types.js';
 import { existingNote } from './words.js';
 
 /**
@@ -75,8 +75,9 @@ export async function publishIndex(client: IndexClient, args: PublishArgs): Prom
 
   const staging = await client.createStagingArea();
   try {
-    const present = indexFileNames(args.files);
-    for (const name of present) await client.uploadToStaging(staging, name, args.files[name as keyof IndexFiles]!);
+    const entries = indexFileEntries(args.files);
+    for (const [name, body] of entries) await client.uploadToStaging(staging, name, body);
+    const present = entries.map(([name]) => name);
 
     const bean = existing.kind === 'one' ? await client.getItemBean(existing.uuid, existing.version) : null;
     const current =

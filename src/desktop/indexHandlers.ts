@@ -1,6 +1,8 @@
 // src/desktop/indexHandlers.ts
 import { randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import type { IpcMain } from 'electron';
+import { readPdf } from '../core/extract/readers/pdf.js';
 import { CHANNELS, type IndexPreview, type IndexSaveResult, type IndexUploadResult, type OeqApi } from './ipc.js';
 import type { CollectionItem, CollectionSummary, CurrentUser } from '../core/client.js';
 import type { SchemaInfo } from '../core/discovery.js';
@@ -51,12 +53,33 @@ export interface IndexHandlerDeps {
   templatesDir?: string;
   connect(instanceId: string): Promise<IndexConnection>;
   newId?: () => string;
+  /** A PDF's page texts. Defaults to the extractor's reader; tests count calls. */
+  readPages?: (path: string) => Promise<string[]>;
+}
+
+/**
+ * A PDF's page texts, remembered while the file is unchanged (same size and
+ * modified time). Reading the Snake River Echoes series takes about 24
+ * seconds, and choosing a folder, removing it or switching template each
+ * preview again: without this, every one of those re-read every PDF.
+ */
+function rememberingPages(read: (path: string) => Promise<string[]>): (path: string) => Promise<string[]> {
+  const seen = new Map<string, { size: number; mtimeMs: number; pages: string[] }>();
+  return async (path) => {
+    const { size, mtimeMs } = await stat(path);
+    const known = seen.get(path);
+    if (known !== undefined && known.size === size && known.mtimeMs === mtimeMs) return known.pages;
+    const pages = await read(path);
+    seen.set(path, { size, mtimeMs, pages });
+    return pages;
+  };
 }
 
 type IndexItem = { uuid: string; version: number; status: string };
 
 export function createIndexHandlers(deps: IndexHandlerDeps) {
   const newId = deps.newId ?? randomUUID;
+  const readPages = rememberingPages(deps.readPages ?? (async (path) => (await readPdf(path)).pages ?? []));
   let held: {
     id: string;
     build: IndexBuild;
@@ -140,7 +163,7 @@ export function createIndexHandlers(deps: IndexHandlerDeps) {
         source,
         profile,
         schema,
-        ...(args.searchPdfs ? { searchPdfs: { folder: args.searchPdfs } } : {}),
+        ...(args.searchPdfs ? { searchPdfs: { folder: args.searchPdfs, readPages } } : {}),
       });
       const id = newId();
       const e = build.existing;

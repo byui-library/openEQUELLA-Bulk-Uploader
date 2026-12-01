@@ -51,7 +51,7 @@ export const INDEX_JS = `(function () {
 
   // ---- Full-text search: pure functions (tested as shipped) ----
 
-  /** "quoted phrases" apart from loose words, both normalised. */
+  /** "quoted phrases" apart from loose words, both normalised. Parsed ONCE per search. */
   function parseQuery(q) {
     var phrases = [];
     var rest = String(q).replace(/"([^"]*)"/g, function (_, p) {
@@ -63,12 +63,18 @@ export const INDEX_JS = `(function () {
     return { words: words, phrases: phrases };
   }
   function isEmpty(q) { return q.words.length === 0 && q.phrases.length === 0; }
-  /** Every word and every phrase is on the page. */
-  function pageMatches(query, text) {
-    var q = typeof query === 'string' ? parseQuery(query) : query;
+  /**
+   * Each page's normalised text, worked out ONCE when the data loads, so a
+   * search never re-normalises megabytes of text per query.
+   */
+  function prepare(data) {
+    data.pages.forEach(function (p) { p.norm = normalise(p.text); });
+    return data;
+  }
+  /** Every word and every phrase of a parsed query is in the normalised text. */
+  function pageMatches(q, norm) {
     if (isEmpty(q)) return false;
-    var t = normalise(text);
-    return q.phrases.concat(q.words).every(function (w) { return t.indexOf(w) !== -1; });
+    return q.phrases.concat(q.words).every(function (w) { return norm.indexOf(w) !== -1; });
   }
   /**
    * The text folded character by character -- lower case, accents stripped --
@@ -86,11 +92,10 @@ export const INDEX_JS = `(function () {
     return { text: out, at: at };
   }
   /**
-   * About \`width\` characters around the first match, as pieces to show: the
-   * matches marked, and an ellipsis piece where the text was cut.
+   * About \`width\` characters around the first match of a parsed query, as
+   * pieces to show: the matches marked, and an ellipsis where the text was cut.
    */
-  function snippet(query, text, width) {
-    var q = typeof query === 'string' ? parseQuery(query) : query;
+  function snippet(q, text, width) {
     var terms = q.phrases.concat(q.words);
     var folded = fold(text);
     var hits = [];
@@ -119,48 +124,45 @@ export const INDEX_JS = `(function () {
     if (end < text.length) parts.push({ text: '\\u2026', mark: false });
     return parts;
   }
-  /** The pages that match, in the data's (series) order, within the filter. */
   /** An issue's own years, else its volume's; null when neither states one. */
   function yearsOf(data, issue) {
     var is = data.issues[issue];
     return is.years || data.volumes[is.volume].years || null;
   }
   /**
-   * The pages that match, in the data's (series) order, within the filter.
-   * Each hit carries \`at\`, its index in \`data.pages\`, so showing it needs no
-   * second pass over every page. A year bound leaves out a page whose issue
-   * states no year -- \`undated\` counts them, so the page can say so.
+   * One pass over the pages for a parsed query: \`hits\` in the data's (series)
+   * order within the filter, each with \`at\`, its index in \`data.pages\`; and
+   * \`undated\`, the matching pages a year bound left out because their issue
+   * states no year -- so the page can say so, without a second search.
    */
-  function search(data, query, filter) {
-    var q = parseQuery(query);
-    if (isEmpty(q)) return [];
+  function search(data, q, filter) {
+    if (isEmpty(q)) return { hits: [], undated: 0 };
     var f = filter || {};
+    var yearBound = f.fromYear !== undefined || f.toYear !== undefined;
     var hits = [];
+    var undated = 0;
     data.pages.forEach(function (p, at) {
       var v = data.volumes[data.issues[p.issue].volume];
       if (f.fromVolume !== undefined && v.group < f.fromVolume) return;
       if (f.toVolume !== undefined && v.group > f.toVolume) return;
       var y = yearsOf(data, p.issue);
-      if (f.fromYear !== undefined && (!y || y.to < f.fromYear)) return;
-      if (f.toYear !== undefined && (!y || y.from > f.toYear)) return;
-      if (pageMatches(q, p.text)) hits.push({ issue: p.issue, page: p.page, at: at });
+      var norm = p.norm !== undefined ? p.norm : normalise(p.text);
+      if (yearBound && !y) {
+        if (pageMatches(q, norm)) undated += 1;
+        return;
+      }
+      if (f.fromYear !== undefined && y.to < f.fromYear) return;
+      if (f.toYear !== undefined && y.from > f.toYear) return;
+      if (pageMatches(q, norm)) hits.push({ issue: p.issue, page: p.page, at: at });
     });
-    return hits;
-  }
-  /** Matching pages a year bound left out because their issue states no year. */
-  function undated(data, query, filter) {
-    var f = filter || {};
-    if (f.fromYear === undefined && f.toYear === undefined) return 0;
-    return search(data, query, { fromVolume: f.fromVolume, toVolume: f.toVolume }).filter(function (h) {
-      return !yearsOf(data, h.issue);
-    }).length;
+    return { hits: hits, undated: undated };
   }
 
   if (typeof document === 'undefined') {
     if (typeof module !== 'undefined') {
       module.exports = {
-        matches: matches, normalise: normalise, parseQuery: parseQuery,
-        pageMatches: pageMatches, snippet: snippet, search: search, undated: undated
+        matches: matches, normalise: normalise, parseQuery: parseQuery, prepare: prepare,
+        pageMatches: pageMatches, snippet: snippet, search: search
       };
     }
     return;
@@ -246,7 +248,10 @@ export const INDEX_JS = `(function () {
   box.parentNode.insertBefore(form, box);
 
   var loading = null;
-  /** The data, fetched once. A server may already have unpacked the gzip, so look before unpacking. */
+  /**
+   * The data, fetched once and prepared once. A server may already have
+   * unpacked the gzip, so look before unpacking.
+   */
   function load() {
     if (loading) return loading;
     loading = fetch(src)
@@ -258,33 +263,36 @@ export const INDEX_JS = `(function () {
         }
         return new TextDecoder().decode(buf);
       })
-      .then(function (text) { return JSON.parse(text); });
+      .then(function (text) { return prepare(JSON.parse(text)); });
     loading.catch(function () { loading = null; });
     return loading;
   }
   function num(i) { var n = parseInt(i.value, 10); return isNaN(n) ? undefined : n; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
+  // One search's results, shown 50 at a time. Kept here rather than read back
+  // from the page, so "Show more" continues the same issue under its heading.
   var hits = [];
   var shown = 0;
   var current = null;
-  var query = '';
+  var parsed = null;
+  var lastIssue = -1;
+  var currentList = null;
+  var moreBtn = el('button', 'search-more');
+  moreBtn.type = 'button';
+  moreBtn.hidden = true;
+  moreBtn.addEventListener('click', function () { more(true); });
+
   /** The next 50. "fromButton": focus moves to the first new result, never lost to the page. */
   function more(fromButton) {
-    // The old button first: until it is gone it is the last child, and the
-    // next hit in the same issue would start a second heading for it.
-    var old = form.querySelector('.search-more');
-    if (old) old.parentNode.removeChild(old);
     var next = hits.slice(shown, shown + PAGE_SIZE);
-    var lastIssue = shown > 0 ? hits[shown - 1].issue : -1;
-    var list = results.lastElementChild && results.lastElementChild.tagName === 'UL' ? results.lastElementChild : null;
     var firstLink = null;
     next.forEach(function (h) {
-      if (h.issue !== lastIssue || !list) {
+      if (h.issue !== lastIssue) {
         var is = current.issues[h.issue];
-        results.appendChild(el('h3', '', current.volumes[is.volume].heading + ' \\u2014 ' + is.label));
-        list = el('ul');
-        results.appendChild(list);
+        results.insertBefore(el('h3', '', current.volumes[is.volume].heading + ' \\u2014 ' + is.label), moreBtn);
+        currentList = el('ul');
+        results.insertBefore(currentList, moreBtn);
         lastIssue = h.issue;
       }
       var li = el('li');
@@ -293,42 +301,43 @@ export const INDEX_JS = `(function () {
       if (!firstLink) firstLink = a;
       li.appendChild(a);
       li.appendChild(document.createTextNode(': '));
-      snippet(query, current.pages[h.at].text, 160).forEach(function (p) {
+      snippet(parsed, current.pages[h.at].text, 160).forEach(function (p) {
         li.appendChild(p.mark ? el('mark', '', p.text) : document.createTextNode(p.text));
       });
-      list.appendChild(li);
+      currentList.appendChild(li);
     });
     shown += next.length;
-    if (shown < hits.length) {
-      var btn = el('button', 'search-more', 'Show more (' + (hits.length - shown) + ' more pages)');
-      btn.type = 'button';
-      btn.addEventListener('click', function () { more(true); });
-      results.appendChild(btn);
-    }
+    moreBtn.hidden = shown >= hits.length;
+    moreBtn.textContent = 'Show more (' + (hits.length - shown) + ' more pages)';
     if (fromButton && firstLink) firstLink.focus();
   }
   form.addEventListener('submit', function (e) {
     e.preventDefault();
-    query = q.input.value;
+    parsed = parseQuery(q.input.value);
     results.textContent = '';
-    if (parseQuery(query).words.length === 0 && parseQuery(query).phrases.length === 0) {
+    results.appendChild(moreBtn);
+    moreBtn.hidden = true;
+    if (isEmpty(parsed)) {
       said.textContent = 'Type a word to search for.';
       return;
     }
     said.textContent = 'Loading the full text\\u2026';
     load().then(function (data) {
       current = data;
-      var filter = { fromYear: num(fromYear.input), toYear: num(toYear.input) };
-      hits = search(data, query, filter);
+      var found = search(data, parsed, { fromYear: num(fromYear.input), toYear: num(toYear.input) });
+      hits = found.hits;
       shown = 0;
+      lastIssue = -1;
+      currentList = null;
       var issues = {};
       hits.forEach(function (h) { issues[h.issue] = true; });
       var L = data.labels;
-      var left = undated(data, query, filter);
       said.textContent = (hits.length === 0
         ? 'Nothing found.'
         : plural(hits.length, 'page', 'pages') + ' in ' + plural(Object.keys(issues).length, L.part, L.parts) + '.') +
-        (left > 0 ? ' ' + plural(left, 'more page matches', 'more pages match') + ' in ' + L.parts + ' with no year, left out by the year filter.' : '');
+        (found.undated > 0
+          ? ' ' + plural(found.undated, 'more page matches', 'more pages match') + ' in ' + L.parts + ' with no year, left out by the year filter.'
+          : '');
       more(false);
     }, function () {
       said.textContent = 'The full text could not be loaded. The list below still works.';
