@@ -16,8 +16,25 @@ Read this first.
   - a guest can open it and a volume PDF, verified signed out.
   - 3 of the 39 were already live and were skipped.
 
-**Open: `feature/series-search`.** The Phase 1 spec was approved 2026-12-01
-("continue with LIMB gallery search"). Next: the plan, then the build.
+**Open: `feature/series-search`, BUILT (Tasks 1–8 of
+`docs/superpowers/plans/2026-12-01-series-search.md`).**
+
+- **Live check, run locally from the production batch record and the real
+  PDFs:** 38 volumes, 102 issues, 3,117 pages, 3.4 MB, 24 s. In Chrome,
+  "Teton Dam" lands on Vol 5 Issue 2 (1976) page 4, and `#page=4` survives
+  openEQUELLA's redirect.
+- **It also found that a batch-record index listed items by the state
+  recorded at upload,** "draft" after publishing. That is fixed: the build
+  reads each item's current status.
+- **Next:**
+  1. Code review and /simplify.
+  2. **Ask the operator** before rebuilding and uploading the production
+     index item with search, from the record with `--search-pdfs`
+     (`Documents\repos\Snake River Echoes\SRE`). The upload updates the index
+     item in place.
+  3. Give the operator the iframe snippet for LIMB Gallery.
+  4. PR, merge, release.
+- **Phase 2** (staff-approved subjects) gets its own spec.
 
 ## 2026-11-30 (end of day) — superseded by the section above
 

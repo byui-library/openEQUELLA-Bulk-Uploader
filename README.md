@@ -750,9 +750,41 @@ schema export `plan` reads).
 | `--draft` / `--publish` | With `--upload`, exactly one is required. Decides a **new** item's state; an update keeps the item's |
 | `--link-volumes` | With `--upload`: add a link to the index to every listed volume (below) |
 | `--from-record <file...>` | Build from one or more batch records instead of searching the collection |
+| `--search-pdfs <folder>` | Add full-text search (below), read from the issue PDFs in this folder |
 
 **With neither `--out` nor `--upload`, it previews and exits** — the
 command line's form of "preview first".
+
+### Full-text search
+
+`--search-pdfs <folder>` (desktop: **Full-text search (optional) → Choose the
+folder of PDFs…**) adds a search of every page of every listed issue to the
+index page. It works like this:
+
+- **Text from disk.** Each listed issue's PDF is found under the folder by its
+  exact attached name and read page by page. Nothing is downloaded. A file not
+  found, found twice, or unreadable is named in the preview and left out,
+  never guessed.
+- **A fourth file.** The text goes into `search-data.json.gz`, beside
+  `index.html`, `index.css` and `index.js`. It is saved and uploaded with
+  them, and a rebuild replaces it. A rebuild without search removes a stale
+  one from the item.
+- **The search runs in the reader's browser.**
+  - It needs every word, in any order; "phrases in quotes" match exactly.
+  - Case and accents are ignored.
+  - Results come in series order: volume, issue, page, with the words
+    highlighted in a snippet.
+  - A year filter is offered.
+  - Each result links to `…/file.pdf#page=N`, which opens the PDF at that
+    page.
+- **The preview warns about drafts.** It names any listed volume that is a
+  draft, because its text would be readable by anyone who can open the page.
+  An index built from batch records reads each item's current status from
+  openEQUELLA; it never takes the state recorded at upload.
+- **Scale, measured on Snake River Echoes:** 102 issues and 3,117 pages give a
+  3.4 MB file, built in about 25 seconds. The preview warns above 10 MB.
+- **Framing:** the page works inside an `<iframe>` on another site, such as an
+  archives portal.
 
 ### From the desktop app
 

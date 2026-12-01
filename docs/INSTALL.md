@@ -621,6 +621,26 @@ Do **not** use openEQUELLA's own bulk action **Make live** for drafts. It only
 works on archived items, and fails on every draft with *"The item is required
 to be in one of [archived] for this operation"*.
 
+### Adding full-text search to a series index page
+
+When you build an index page (**Build an index…**), the screen has a
+**Full-text search (optional)** section.
+
+1. Click **Choose the folder of PDFs…** and pick the folder that holds the
+   series' issue PDFs. Subfolders are fine.
+2. The preview is built again and adds a few lines:
+   - how many pages it read;
+   - any file it couldn't find in the folder;
+   - any volume that is still a **draft**, because a draft's text would be
+     readable by anyone who can open the page.
+3. Save or upload as usual. The search travels with the page as one more
+   file, `search-data.json.gz`.
+
+Readers can then type words, or a "phrase in quotes", into the index page.
+Each result names the volume, issue and page, and opens the PDF at that page.
+Nothing is downloaded from openEQUELLA to build it: the text comes from the
+PDFs on your computer.
+
 ## If something goes wrong
 
 - **The SmartScreen warning won't let you past "More info."** Ask your
