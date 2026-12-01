@@ -26,6 +26,18 @@ const index: SeriesIndex = {
 };
 const page = { title: 'Fernbrook & Co. index', description: 'Every volume <b>so far</b>.', groups: 'volumes' };
 
+describe('renderIndex with full-text search', () => {
+  it('points the script at the search data only when there is some', () => {
+    expect(renderIndex(index, page, true)['index.html']).toContain('data-search="search-data.json.gz"');
+    expect(renderIndex(index, page)['index.html']).not.toContain('data-search');
+  });
+  it('styles the search box, its results and the highlight', () => {
+    const css = renderIndex(index, page, true)['index.css'];
+    expect(css).toContain('.search ');
+    expect(css).toContain('mark {');
+  });
+});
+
 describe('renderIndex', () => {
   const files = renderIndex(index, page);
   const html = files['index.html'];

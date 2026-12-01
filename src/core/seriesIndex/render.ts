@@ -1,6 +1,6 @@
 // src/core/seriesIndex/render.ts
 import { INDEX_CSS, INDEX_JS } from './assets.js';
-import type { IndexFiles, SeriesIndex } from './types.js';
+import { SEARCH_DATA_NAME, type IndexFiles, type SeriesIndex } from './types.js';
 
 /**
  * The three files. PURE and DETERMINISTIC -- no date, no counter -- so a
@@ -29,7 +29,11 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export function renderIndex(index: SeriesIndex, page: PageText): IndexFiles {
+/**
+ * `search`: the build includes `search-data.json.gz`, so the list names it and
+ * the script offers the full-text search. Without it the page is as before.
+ */
+export function renderIndex(index: SeriesIndex, page: PageText, search = false): IndexFiles {
   const volumes = index.volumes.map((v) => {
     const searchable = [v.heading, ...v.issues.map((i) => i.label)].join(' ');
     const issues = v.issues.map((i) => `<li><a href="${escapeHtml(i.url)}">${escapeHtml(i.label)}</a></li>`);
@@ -57,7 +61,7 @@ export function renderIndex(index: SeriesIndex, page: PageText): IndexFiles {
     `<h1>${escapeHtml(page.title)}</h1>`,
     `<p>${escapeHtml(page.description)}</p>`,
     '<p class="note">Each heading opens the item in openEQUELLA; each entry beneath it opens that file.</p>',
-    `<div id="volumes" data-groups="${escapeHtml(page.groups)}">`,
+    `<div id="volumes" data-groups="${escapeHtml(page.groups)}"${search ? ` data-search="${SEARCH_DATA_NAME}"` : ''}>`,
     ...volumes,
     '</div>',
     '</main>',
