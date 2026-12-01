@@ -25,6 +25,10 @@ export interface IndexHit {
 export interface IndexIssue {
   label: string;
   url: string;
+  /** The file's own name, as attached -- how the full-text search finds it on disk. */
+  file: string;
+  /** Read from the file name; null when it states none. */
+  years: { from: number; to: number } | null;
 }
 
 export interface IndexVolume {
@@ -34,6 +38,8 @@ export interface IndexVolume {
   /** The volume's item, so the index link can be added to it. */
   uuid: string;
   version: number;
+  /** As openEQUELLA reported it. A `draft` makes the full-text search preview warn. */
+  status: string;
   issues: IndexIssue[];
 }
 

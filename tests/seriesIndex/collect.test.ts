@@ -35,6 +35,20 @@ describe('collectIndex', () => {
     expect(index.volumes[0]!.issues[0]!.url).toBe(`${BASE}/items/v2/0/FQ_1972_Vol2_No1.pdf`);
   });
 
+  it('gives each issue its file name and years, and each volume its status -- the full-text search needs all three', () => {
+    const index = collectIndex(
+      [hit('v2', ['FQ_1972_Vol2_No1.pdf', 'FQ_1972-73_Vol2_No2.pdf', 'FQ_Supplement.pdf'], { status: 'draft' })],
+      RULE,
+      BASE,
+    );
+    expect(index.volumes[0]!.status).toBe('draft');
+    expect(index.volumes[0]!.issues.map((i) => [i.file, i.years])).toEqual([
+      ['FQ_1972_Vol2_No1.pdf', { from: 1972, to: 1972 }],
+      ['FQ_1972-73_Vol2_No2.pdf', { from: 1972, to: 1973 }],
+      ['FQ_Supplement.pdf', null],
+    ]);
+  });
+
   it('names every number between the lowest and highest volume that nothing lists or holds back', () => {
     const index = collectIndex(
       [
