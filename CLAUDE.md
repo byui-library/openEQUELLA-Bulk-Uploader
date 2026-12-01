@@ -201,11 +201,11 @@ CDP with `--user-data-dir` pointed at a scratch folder: **the dev and packaged
 builds share `%APPDATA%\oeq-bulk-uploader`**, so a hand test without it
 writes into the store the operator's installed copy is using.
 
-**Publishing a batch's drafts is BUILT, REVIEWED and LIVE-TESTED on
-`feature/publish-drafts`** (2026-11-30; live on content-test 2026-12-01 --
-both the Results and the past-batch routes; not yet merged or released;
+**Publishing a batch's drafts is MERGED (PR #23) and RELEASED in v1.6.0**
+(2026-12-01; live-tested on content-test the same day -- both the Results
+and the past-batch routes;
 [spec](docs/superpowers/specs/2026-11-30-publish-drafts-design.md)). The
-Snake River Echoes series is on production as 39 drafts plus the index
+Snake River Echoes series sat on production as 39 drafts plus the index
 item, and openEQUELLA's bulk "Make live" failed on every one (see the Key
 domain fact). `oeq-upload publish --from-record|--manifest [--template]
 [--yes]`, Results' "Publish this batch's drafts…", Choose's "Publish a past
@@ -218,8 +218,8 @@ on PRODUCTION 2026-12-01** by the operator, from
 Echoes template: it asked to publish 36 drafts (3 of the 39 were already
 live, and were skipped). Verified signed out afterwards: all 39 live, the
 series index item live, its `index.html` and a volume PDF open to a guest.
-**Snake River Echoes is public.** Next: PR, merge, release. The LIMB Gallery search is on
-`feature/series-search` (Phase 1 spec awaiting review).
+**Snake River Echoes is public.** The LIMB Gallery search is on
+`feature/series-search` (Phase 1 spec approved 2026-12-01; plan next).
 
 **v1.2.2 fixes password sign-in, which is BROKEN in v1.2.1 and earlier at
 both BYU-Idaho sites**, because openEQUELLA now refuses the old query-string

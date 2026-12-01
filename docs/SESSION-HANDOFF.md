@@ -1,12 +1,25 @@
-# Session handoff — updated 2026-11-30 (end of day)
+# Session handoff — updated 2026-12-01
 
 Read this first.
 
-## RESUME HERE — 2026-11-30 (end of day)
+## RESUME HERE — 2026-12-01
 
-`main` is at **v1.5.0**. **Two feature branches are open, both pushed, no PR
-open for either.** Nothing on production was changed today; every request to
-production was a read-only, signed-out GET.
+**Publishing drafts is DONE.**
+- Merged (PR #23) and released as **v1.6.0**; the branch is deleted.
+- Live-tested on content-test: one starter-kit item, now live in Special
+  Collections, titled "TEST UPLOAD - safe to delete". The operator may delete
+  it.
+- Then run on PRODUCTION by the operator. **Snake River Echoes is public:**
+  - all 39 volumes plus the series index item are live;
+  - the index page is
+    `https://content.byui.edu/items/d65eb300-89fa-4bcc-92ee-f01a13cf9a5d/0/index.html`;
+  - a guest can open it and a volume PDF, verified signed out.
+  - 3 of the 39 were already live and were skipped.
+
+**Open: `feature/series-search`.** The Phase 1 spec was approved 2026-12-01
+("continue with LIMB gallery search"). Next: the plan, then the build.
+
+## 2026-11-30 (end of day) — superseded by the section above
 
 ### 1. `feature/publish-drafts` — BUILT and REVIEWED; live test next
 
