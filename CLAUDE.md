@@ -212,10 +212,13 @@ domain fact). `oeq-upload publish --from-record|--manifest [--template]
 batch…". One core flow (`core/publishDrafts.ts`): `readPublishBatch` (no
 request; another site refused), `planBatch` (every status read from
 openEQUELLA, never the record), `publishDrafts` (submit, then READ BACK).
-An item that could not be read is never touched and FAILS the run. **Next:
-production**, run by the operator from
+An item that could not be read is never touched and FAILS the run. **Run
+on PRODUCTION 2026-12-01** by the operator, from
 `extracted Production.content.byui.edu.index.json` with the Snake River
-Echoes template; then PR, merge, release. The LIMB Gallery search is on
+Echoes template: it asked to publish 36 drafts (3 of the 39 were already
+live, and were skipped). Verified signed out afterwards: all 39 live, the
+series index item live, its `index.html` and a volume PDF open to a guest.
+**Snake River Echoes is public.** Next: PR, merge, release. The LIMB Gallery search is on
 `feature/series-search` (Phase 1 spec awaiting review).
 
 **v1.2.2 fixes password sign-in, which is BROKEN in v1.2.1 and earlier at
