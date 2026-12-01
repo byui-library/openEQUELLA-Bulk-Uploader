@@ -31,6 +31,15 @@ describe('renderIndex with full-text search', () => {
     expect(renderIndex(index, page, true)['index.html']).toContain('data-search="search-data.json.gz"');
     expect(renderIndex(index, page)['index.html']).not.toContain('data-search');
   });
+  it('opens a result in a new tab, so the list survives -- in an iframe a plain link replaces the search', () => {
+    // The browser half of the script cannot run under Node; checked by hand in Chrome.
+    expect(INDEX_JS).toContain("a.target = '_blank';");
+    expect(INDEX_JS).toContain("a.rel = 'noopener';");
+  });
+  it('tells the reader to quote a topic, tied to the box for screen readers', () => {
+    expect(INDEX_JS).toMatch(/Tip: put a topic in quotes/);
+    expect(INDEX_JS).toContain("q.input.setAttribute('aria-describedby', 'search-tip');");
+  });
   it('styles the search box, its results and the highlight', () => {
     const css = renderIndex(index, page, true)['index.css'];
     expect(css).toContain('.search ');

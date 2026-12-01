@@ -230,6 +230,14 @@ export const INDEX_JS = `(function () {
   form.setAttribute('role', 'search');
   var q = field('search-input', 'Search the full text', 'search');
   q.input.placeholder = 'Words, or a "phrase in quotes"';
+  // Staff feedback: loose words match a page holding them ANYWHERE, so a
+  // topic searched without quotes buries the pages that are about it.
+  var tip = el('p', 'note',
+    'Tip: put a topic in quotes to find it as written. "Teton Dam" finds those words together; ' +
+    'Teton Dam without quotes finds every page with both words anywhere on it. ' +
+    'Results open in a new tab, so this list stays here.');
+  tip.id = 'search-tip';
+  q.input.setAttribute('aria-describedby', 'search-tip');
   var fromYear = field('search-from-year', 'From year', 'number');
   var toYear = field('search-to-year', 'To year', 'number');
   var go = el('button', '', 'Search');
@@ -242,6 +250,7 @@ export const INDEX_JS = `(function () {
   said.setAttribute('aria-live', 'polite');
   var results = el('div', 'search-results');
   form.appendChild(q.wrap);
+  form.appendChild(tip);
   form.appendChild(row);
   form.appendChild(said);
   form.appendChild(results);
@@ -298,6 +307,10 @@ export const INDEX_JS = `(function () {
       var li = el('li');
       var a = el('a', '', 'page ' + h.page);
       a.href = current.issues[h.issue].fileUrl + '#page=' + h.page;
+      // A new tab, so the results list survives -- in LIMB Gallery's iframe a
+      // plain link would replace the whole search with the PDF.
+      a.target = '_blank';
+      a.rel = 'noopener';
       if (!firstLink) firstLink = a;
       li.appendChild(a);
       li.appendChild(document.createTextNode(': '));
