@@ -10,7 +10,8 @@ import { ValidationError } from '../src/core/errors.js';
 
 describe('oeq-upload index flags', () => {
   it('previews when given no destination', () => {
-    expect(checkIndexFlags({ template: 't.json' })).toEqual({ out: null, upload: null, link: false, records: null });
+    expect(checkIndexFlags({ template: 't.json' })).toEqual({ out: null, upload: null, link: false, records: null, searchPdfs: null });
+    expect(checkIndexFlags({ template: 't.json', searchPdfs: 'C:/pdfs' }).searchPdfs).toBe('C:/pdfs');
   });
   it('requires exactly one of --draft and --publish with --upload', () => {
     expect(() => checkIndexFlags({ template: 't', upload: true })).toThrow(/--draft or --publish/);

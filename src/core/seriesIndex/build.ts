@@ -8,7 +8,8 @@ import { collectIndex } from './collect.js';
 import { findExistingIndex, type ExistingIndex, type IndexClient } from './publish.js';
 import { indexRecord, type IndexRecord, type IndexSchema } from './record.js';
 import { renderIndex } from './render.js';
-import type { IndexFiles, IndexHit, SeriesIndex } from './types.js';
+import { SEARCH_DATA_NAME, type IndexFiles, type IndexHit, type SeriesIndex } from './types.js';
+import { buildSearchData, type SearchReport } from './searchData.js';
 import { andMore, existingNote, missingNote, NOT_IN_SERIES_SHOWN, notCreatedEntry, notInSeriesEntry, plural } from './words.js';
 import { readBatchRecordsFor, recordHits, type BatchRecord, type RecordLeftOut } from './batchRecord.js';
 
@@ -27,6 +28,8 @@ export interface IndexBuild {
   labels: SequenceLabels;
   /** The batch record's rows the run did not create. Always empty for a collection build. */
   notCreated: RecordLeftOut[];
+  /** What the full-text search read; null when the build has no search. */
+  search: SearchReport | null;
 }
 
 /**
@@ -85,6 +88,11 @@ export interface BuildArgs {
   source: BuildSource;
   profile: Profile;
   schema: IndexSchema;
+  /**
+   * Add the full-text search, read from the issue PDFs under `folder` on this
+   * machine. `readPages` is for tests; it defaults to the PDF reader.
+   */
+  searchPdfs?: { folder: string; readPages?: (path: string) => Promise<string[]> };
 }
 
 const toHit = (item: CollectionItem): IndexHit => ({
@@ -135,8 +143,60 @@ export async function buildIndex(args: BuildArgs): Promise<IndexBuild> {
     args.baseUrl,
   );
   const labels = resolveLabels(sequence.labels);
-  const files = renderIndex(index, { title: record.title, description: record.description, groups: labels.groups });
-  return { collectionUuid: args.collectionUuid, index, record, files, existing, labels, notCreated };
+  const built = args.searchPdfs
+    ? await buildSearchData(index, labels, args.searchPdfs.folder, args.searchPdfs.readPages)
+    : null;
+  const page = renderIndex(
+    index,
+    { title: record.title, description: record.description, groups: labels.groups },
+    built !== null,
+  );
+  const files: IndexFiles = built !== null ? { ...page, [SEARCH_DATA_NAME]: built.data } : page;
+  return {
+    collectionUuid: args.collectionUuid,
+    index,
+    record,
+    files,
+    existing,
+    labels,
+    notCreated,
+    search: built?.report ?? null,
+  };
+}
+
+/** Above this the preview warns: slow on a phone. */
+const SEARCH_WARN_BYTES = 10 * 1024 * 1024;
+
+/**
+ * What the preview says about the full-text search -- ONE wording, which the
+ * CLI prints and the desktop shows. Empty without search.
+ */
+export function searchLines(b: IndexBuild): string[] {
+  const s = b.search;
+  if (s === null) return [];
+  const L = b.labels;
+  const lines = [
+    `Full-text search: ${plural(s.pages, 'page', 'pages')} from ${plural(s.issues, L.part, L.parts)}, ` +
+      `${Math.max(1, Math.round(s.bytes / 1024))} KB.`,
+  ];
+  if (s.emptyPages > 0) {
+    lines.push(
+      `${plural(s.emptyPages, 'page', 'pages')} had no text (covers, photographs) and ${s.emptyPages === 1 ? 'is' : 'are'} left out.`,
+    );
+  }
+  if (s.missing.length > 0) lines.push(`Not found in the folder, left out of the search: ${s.missing.join(', ')}.`);
+  if (s.duplicated.length > 0) {
+    lines.push(`Found more than once in the folder, left out of the search: ${s.duplicated.join(', ')}.`);
+  }
+  if (s.unreadable.length > 0) lines.push(`Could not be read, left out of the search: ${s.unreadable.join('; ')}.`);
+  if (s.draftVolumes.length > 0) {
+    lines.push(
+      `These ${L.groups} are DRAFTS, and their text would be readable by anyone who can open this page: ` +
+        `${s.draftVolumes.join(', ')}.`,
+    );
+  }
+  if (s.bytes > SEARCH_WARN_BYTES) lines.push('The search file is over 10 MB; it may be slow to load on a phone.');
+  return lines;
 }
 
 /** The collection's schema, else the site's saved one, else a refusal naming both. */
@@ -179,6 +239,7 @@ export function previewLines(b: IndexBuild): string[] {
   if (b.notCreated.length > 0) {
     lines.push(`Not created by the run (${b.notCreated.length}): ` + b.notCreated.map(notCreatedEntry).join('; '));
   }
+  lines.push(...searchLines(b));
   lines.push(existingNote(b.existing).text);
   return lines;
 }

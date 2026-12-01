@@ -931,6 +931,7 @@ export function buildProgram(env: Env = process.env): Command {
       '--from-record <file...>',
       'build from batch records written by `run --index-record`, in their collection, instead of searching it',
     )
+    .option('--search-pdfs <folder>', "add full-text search, read from the issue PDFs in this folder (nothing is downloaded)")
     .action(async (o: IndexCliOptions) => {
       process.exitCode = await indexAction(o, env);
     });

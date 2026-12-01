@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { buildIndex, previewLines, resolveIndexSchema } from '../../src/core/seriesIndex/build.js';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildIndex, previewLines, resolveIndexSchema, searchLines } from '../../src/core/seriesIndex/build.js';
 import { parseProfile } from '../../src/core/extract/profile.js';
 import type { CollectionItem } from '../../src/core/client.js';
 import type { BatchRecord } from '../../src/core/seriesIndex/batchRecord.js';
@@ -40,6 +43,53 @@ const client = {
   findByField: async () => [listing[1]!],
 };
 const collection = { kind: 'collection' } as const;
+
+describe('buildIndex with full-text search', () => {
+  const args = { client, baseUrl: 'https://oeq.example.edu', collectionUuid: 'c1', source: collection, profile, schema };
+
+  it('builds the search data as a fourth file, and says what it read', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'oeq-build-search-'));
+    try {
+      await writeFile(join(dir, 'FQ_1971_Vol1_No1.pdf'), '%PDF');
+      const b = await buildIndex({
+        ...args,
+        searchPdfs: { folder: dir, readPages: async () => ['Cover', 'The Fernbrook canal opened this spring.'] },
+      });
+      expect(b.files['search-data.json.gz']).toBeInstanceOf(Uint8Array);
+      expect(b.files['index.html']).toContain('data-search="search-data.json.gz"');
+      expect(b.search).toMatchObject({ issues: 1, pages: 1, emptyPages: 1, missing: [] });
+      const lines = searchLines(b);
+      expect(lines[0]).toMatch(/^Full-text search: 1 page from 1 issue, \d+ KB\.$/);
+      expect(lines).toContain('1 page had no text (covers, photographs) and is left out.');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('names what it could not use, and the drafts whose text the page would show', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'oeq-build-search-'));
+    try {
+      const drafts = { ...client, searchCollection: async () => listing.map((l) => ({ ...l, status: l.uuid === 'v1' ? 'draft' : l.status })) };
+      const b = await buildIndex({ ...args, client: drafts, searchPdfs: { folder: dir, readPages: async () => [] } });
+      const lines = searchLines(b);
+      expect(lines).toContain('Not found in the folder, left out of the search: FQ_1971_Vol1_No1.pdf.');
+      expect(lines).toContain(
+        'These volumes are DRAFTS, and their text would be readable by anyone who can open this page: Fernbrook Vol 1.',
+      );
+      expect(previewLines(b)).toEqual(expect.arrayContaining(lines));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('without a folder: no search file, no data-search, no search lines', async () => {
+    const b = await buildIndex(args);
+    expect(b.search).toBeNull();
+    expect(b.files['search-data.json.gz']).toBeUndefined();
+    expect(b.files['index.html']).not.toContain('data-search');
+    expect(searchLines(b)).toEqual([]);
+  });
+});
 
 describe('buildIndex', () => {
   it('collects, renders and finds the existing index item', async () => {

@@ -23,6 +23,8 @@ export interface IndexCliOptions {
   linkVolumes?: boolean;
   /** Batch records written by `run --index-record`: build from these, not a search of the collection. */
   fromRecord?: string[];
+  /** Add full-text search, read from the issue PDFs in this folder. */
+  searchPdfs?: string;
 }
 
 /** Flag rules, checked before any I/O. No destination is a preview -- the CLI's "preview first". */
@@ -31,6 +33,7 @@ export function checkIndexFlags(o: IndexCliOptions): {
   upload: { draft: boolean } | null;
   link: boolean;
   records: string[] | null;
+  searchPdfs: string | null;
 } {
   if (o.fromRecord !== undefined && o.fromRecord.length === 0) {
     throw new ValidationError('--from-record needs at least one batch record file.');
@@ -50,6 +53,7 @@ export function checkIndexFlags(o: IndexCliOptions): {
     upload: o.upload ? { draft: Boolean(o.draft) } : null,
     link: Boolean(o.linkVolumes),
     records: o.fromRecord ?? null,
+    searchPdfs: o.searchPdfs ?? null,
   };
 }
 
@@ -67,7 +71,15 @@ export async function indexAction(o: IndexCliOptions, env: Env = process.env): P
 
   const profile = await loadProfile(o.template);
   const schema = await resolveIndexSchema(client, collectionUuid, fallbackSchemaUuid);
-  const build = await buildIndex({ client, baseUrl: cfg.baseUrl, collectionUuid, source, profile, schema });
+  const build = await buildIndex({
+    client,
+    baseUrl: cfg.baseUrl,
+    collectionUuid,
+    source,
+    profile,
+    schema,
+    ...(flags.searchPdfs !== null ? { searchPdfs: { folder: flags.searchPdfs } } : {}),
+  });
   for (const line of previewLines(build)) console.log(line);
 
   if (!flags.out && !flags.upload) {
