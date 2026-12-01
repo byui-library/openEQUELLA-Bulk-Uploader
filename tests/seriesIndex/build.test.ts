@@ -39,11 +39,11 @@ const listing: CollectionItem[] = [
   { uuid: 'idx', version: 1, status: 'live', name: 'Fernbrook index', attachments: [{ type: 'file', filename: 'index.html', uuid: 'h' }] },
 ];
 /** Collection-route tests never read a status; the client still has to offer it. */
-const statusOk = { getLatestItemStatus: async () => 'live' };
+const statusOk = { getLatestItem: async () => ({ version: 1, status: 'live' }) };
 const client = {
   searchCollection: async () => listing,
   findByField: async () => [listing[1]!],
-  getLatestItemStatus: async () => 'live',
+  getLatestItem: async () => ({ version: 1, status: 'live' }),
 };
 const collection = { kind: 'collection' } as const;
 
@@ -62,8 +62,10 @@ describe('buildIndex with full-text search', () => {
       expect(b.files['index.html']).toContain('data-search="search-data.json.gz"');
       expect(b.search).toMatchObject({ issues: 1, pages: 1, emptyPages: 1, missing: [] });
       const lines = searchLines(b);
-      expect(lines[0]).toMatch(/^Full-text search: 1 page from 1 issue, \d+ KB\.$/);
-      expect(lines).toContain('1 page had no text (covers, photographs) and is left out.');
+      expect(lines[0]!.text).toMatch(/^Full-text search: 1 page from 1 issue, \d+ KB\.$/);
+      expect(lines).toContainEqual({ text: '1 page had no text (covers, photographs) and is left out.', alert: false });
+      // Nothing left out, nothing that is not live: nothing needs attention.
+      expect(lines.some((l) => l.alert)).toBe(false);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -75,11 +77,13 @@ describe('buildIndex with full-text search', () => {
       const drafts = { ...client, searchCollection: async () => listing.map((l) => ({ ...l, status: l.uuid === 'v1' ? 'draft' : l.status })) };
       const b = await buildIndex({ ...args, client: drafts, searchPdfs: { folder: dir, readPages: async () => [] } });
       const lines = searchLines(b);
-      expect(lines).toContain('Not found in the folder, left out of the search: FQ_1971_Vol1_No1.pdf.');
-      expect(lines).toContain(
-        'These volumes are NOT LIVE, and their text would be readable by anyone who can open this page: Fernbrook Vol 1 (draft).',
-      );
-      expect(previewLines(b)).toEqual(expect.arrayContaining(lines));
+      // Both need attention: one left out, one not live.
+      expect(lines).toContainEqual({ text: 'Not found in the folder, left out of the search: FQ_1971_Vol1_No1.pdf.', alert: true });
+      expect(lines).toContainEqual({
+        text: 'These volumes are NOT LIVE, and their text would be readable by anyone who can open this page: Fernbrook Vol 1 (draft).',
+        alert: true,
+      });
+      expect(previewLines(b)).toEqual(expect.arrayContaining(lines.map((l) => l.text)));
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -304,7 +308,7 @@ describe('buildIndex from a batch record', () => {
       throw new Error('the record route must not search the collection');
     },
     findByField: async () => [listing[1]!],
-    getLatestItemStatus: async () => 'live',
+    getLatestItem: async () => ({ version: 1, status: 'live' }),
   };
 
   /**
@@ -317,7 +321,7 @@ describe('buildIndex from a batch record', () => {
     const statuses: Record<string, string> = { v1: 'live' };
     const asked: string[] = [];
     const b = await buildIndex({
-      client: { ...noSearch, getLatestItemStatus: async (uuid: string) => (asked.push(uuid), statuses[uuid] ?? 'live') },
+      client: { ...noSearch, getLatestItem: async (uuid: string) => (asked.push(uuid), { version: 1, status: statuses[uuid] ?? 'live' }) },
       baseUrl: 'https://oeq.example.edu',
       collectionUuid: 'c1',
       source: { kind: 'record', record },
@@ -335,9 +339,9 @@ describe('buildIndex from a batch record', () => {
       { row: 6, uuid: 'v2', version: 1, title: 'Fernbrook Vol 2', label: 'FQ_1972_Vol2_No1.pdf', state: 'draft', files: [{ name: 'FQ_1972_Vol2_No1.pdf', attachmentUuid: 'a2' }] },
     ],
   };
-  const fromTwo = (getLatestItemStatus: (uuid: string) => Promise<string>) =>
+  const fromTwo = (statusOf: (uuid: string) => Promise<string>) =>
     buildIndex({
-      client: { ...noSearch, getLatestItemStatus },
+      client: { ...noSearch, getLatestItem: async (uuid: string) => ({ version: 1, status: await statusOf(uuid) }) },
       baseUrl: 'https://oeq.example.edu',
       collectionUuid: 'c1',
       source: { kind: 'record', record: two },
@@ -362,7 +366,23 @@ describe('buildIndex from a batch record', () => {
         if (uuid === 'v2') throw new Error('502 bad gateway');
         return 'live';
       }),
-    ).rejects.toThrow(/could not say the current status of one item.*FQ_1972_Vol2_No1\.pdf.*502 bad gateway/);
+    ).rejects.toThrow(/could not say the current status of 1 item\b.*FQ_1972_Vol2_No1\.pdf.*502 bad gateway/);
+  });
+
+  /**
+   * The LATEST version, not the recorded one: a cataloguer's new version
+   * archives the old, and the index-link step edits the version listed.
+   */
+  it('lists the latest version, not the one the record wrote down', async () => {
+    const b = await buildIndex({
+      client: { ...noSearch, getLatestItem: async () => ({ version: 3, status: 'live' }) },
+      baseUrl: 'https://oeq.example.edu',
+      collectionUuid: 'c1',
+      source: { kind: 'record', record },
+      profile,
+      schema,
+    });
+    expect(b.index.volumes[0]).toMatchObject({ version: 3, status: 'live' });
   });
 
   it('builds from the record without searching, leaving out the index item and naming what was not created', async () => {

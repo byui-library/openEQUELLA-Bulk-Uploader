@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { describeReason } from '../errorReason.js';
 import { readPdf } from '../extract/readers/pdf.js';
+import { clutterReason } from '../folderFiles.js';
 import type { SequenceLabels } from '../extract/types.js';
 import type { SeriesIndex } from './types.js';
 
@@ -51,12 +52,17 @@ export interface SearchReport {
   bytes: number;
 }
 
-/** Every PDF under `folder`, by file name. A name found twice maps to two paths. */
+/**
+ * Every PDF under `folder`, by file name. A name found twice maps to two paths.
+ * Clutter -- `._x.pdf`, `~$x.pdf`, hidden and system files and folders -- is
+ * skipped by the rule every other folder read uses (`folderFiles.ts`), so one
+ * folder gives one answer everywhere.
+ */
 export async function findPdfs(folder: string): Promise<Map<string, string[]>> {
   const found = new Map<string, string[]>();
   const walk = async (dir: string): Promise<void> => {
-    const entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1));
-    for (const entry of entries) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (clutterReason(entry.name) !== null) continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await walk(path);
       else if (entry.isFile() && /\.pdf$/i.test(entry.name)) found.set(entry.name, [...(found.get(entry.name) ?? []), path]);

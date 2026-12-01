@@ -51,7 +51,7 @@ function connect(over: Record<string, unknown> = {}) {
       { uuid: 'v1', version: 1, status: 'draft', name: 'Fernbrook Vol 1', attachments: [{ type: 'file', filename: 'FQ_1971_Vol1_No1.pdf', uuid: 'a' }] },
     ],
     findByField: async () => [],
-    getLatestItemStatus: async () => 'draft',
+    getLatestItem: async () => ({ version: 1, status: 'draft' }),
     createStagingArea: async () => 'stg',
     uploadToStaging: async () => {},
     deleteStagingArea: async () => {},

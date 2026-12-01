@@ -84,7 +84,7 @@ export interface BuildArgs {
   client: {
     searchCollection(collectionUuid: string, opts?: { where?: string }): Promise<CollectionItem[]>;
   } & Pick<IndexClient, 'findByField'> &
-    Pick<OeqClient, 'getLatestItemStatus'>;
+    Pick<OeqClient, 'getLatestItem'>;
   baseUrl: string;
   collectionUuid: string;
   source: BuildSource;
@@ -112,9 +112,10 @@ const toHit = (item: CollectionItem): IndexHit => ({
  * published, so the search preview warned that every one was a draft; and a
  * volume deleted since the run would have been listed, linking to nothing.
  *
- * The LATEST version's status (`getLatestItemStatus`): the page links to
+ * The LATEST version, and its status (`getLatestItem`): the page links to
  * `/items/{uuid}/0/`, the latest version, and the version a record wrote down
- * is archived as soon as a newer one exists.
+ * is archived as soon as a newer one exists -- its status would be wrong for
+ * the listing, and the index-link step would edit the archived copy.
  *
  * A status that cannot be read FAILS THE BUILD, naming every one: a session
  * that expired partway, or a server fault, must not quietly drop volumes
@@ -123,21 +124,22 @@ const toHit = (item: CollectionItem): IndexHit => ({
  * time, as everything else here is.
  */
 async function withCurrentStatus(
-  client: Pick<OeqClient, 'getLatestItemStatus'>,
+  client: Pick<OeqClient, 'getLatestItem'>,
   hits: readonly IndexHit[],
 ): Promise<IndexHit[]> {
   const out: IndexHit[] = [];
   const unread: string[] = [];
   for (const hit of hits) {
     try {
-      out.push({ ...hit, status: await client.getLatestItemStatus(hit.uuid) });
+      const latest = await client.getLatestItem(hit.uuid);
+      out.push({ ...hit, version: latest.version, status: latest.status });
     } catch (err) {
       unread.push(`${hit.label ?? hit.uuid} (${describeReason(err)})`);
     }
   }
   if (unread.length > 0) {
     throw new ValidationError(
-      `openEQUELLA could not say the current status of ${unread.length === 1 ? 'one item' : `${unread.length} items`} ` +
+      `openEQUELLA could not say the current status of ${plural(unread.length, 'item', 'items')} ` +
         `in the batch record, so nothing is built: ${unread.join('; ')}. Sign in again and preview again.`,
     );
   }
@@ -208,35 +210,48 @@ export async function buildIndex(args: BuildArgs): Promise<IndexBuild> {
 /** Above this the preview warns: slow on a phone. */
 const SEARCH_WARN_BYTES = 10 * 1024 * 1024;
 
+/** One line the preview says about the search, and whether it needs the operator's attention. */
+export interface SearchLine {
+  text: string;
+  /**
+   * Something left out of the search, or text the page would make public
+   * from a volume that is not live. The desktop shows these as an alert.
+   * Decided HERE, with the wording, so a new kind of problem cannot be
+   * worded without saying how serious it is.
+   */
+  alert: boolean;
+}
+
 /**
  * What the preview says about the full-text search -- ONE wording, which the
  * CLI prints and the desktop shows. Empty without search.
  */
-export function searchLines(b: IndexBuild): string[] {
+export function searchLines(b: IndexBuild): SearchLine[] {
   const s = b.search;
   if (s === null) return [];
   const L = b.labels;
-  const lines = [
+  const lines: SearchLine[] = [];
+  const say = (text: string, alert = false) => lines.push({ text, alert });
+  say(
     `Full-text search: ${plural(s.pages, 'page', 'pages')} from ${plural(s.issues, L.part, L.parts)}, ` +
       `${Math.max(1, Math.round(s.bytes / 1024))} KB.`,
-  ];
+  );
   if (s.emptyPages > 0) {
-    lines.push(
-      `${plural(s.emptyPages, 'page', 'pages')} had no text (covers, photographs) and ${s.emptyPages === 1 ? 'is' : 'are'} left out.`,
-    );
+    say(`${plural(s.emptyPages, 'page', 'pages')} had no text (covers, photographs) and ${s.emptyPages === 1 ? 'is' : 'are'} left out.`);
   }
-  if (s.missing.length > 0) lines.push(`Not found in the folder, left out of the search: ${s.missing.join(', ')}.`);
+  if (s.missing.length > 0) say(`Not found in the folder, left out of the search: ${s.missing.join(', ')}.`, true);
   if (s.duplicated.length > 0) {
-    lines.push(`Found more than once in the folder, left out of the search: ${s.duplicated.join(', ')}.`);
+    say(`Found more than once in the folder, left out of the search: ${s.duplicated.join(', ')}.`, true);
   }
-  if (s.unreadable.length > 0) lines.push(`Could not be read, left out of the search: ${s.unreadable.join('; ')}.`);
+  if (s.unreadable.length > 0) say(`Could not be read, left out of the search: ${s.unreadable.join('; ')}.`, true);
   if (s.notLiveVolumes.length > 0) {
-    lines.push(
+    say(
       `These ${L.groups} are NOT LIVE, and their text would be readable by anyone who can open this page: ` +
         `${s.notLiveVolumes.join(', ')}.`,
+      true,
     );
   }
-  if (s.bytes > SEARCH_WARN_BYTES) lines.push('The search file is over 10 MB; it may be slow to load on a phone.');
+  if (s.bytes > SEARCH_WARN_BYTES) say('The search file is over 10 MB; it may be slow to load on a phone.');
   return lines;
 }
 
@@ -280,7 +295,7 @@ export function previewLines(b: IndexBuild): string[] {
   if (b.notCreated.length > 0) {
     lines.push(`Not created by the run (${b.notCreated.length}): ` + b.notCreated.map(notCreatedEntry).join('; '));
   }
-  lines.push(...searchLines(b));
+  lines.push(...searchLines(b).map((l) => l.text));
   lines.push(existingNote(b.existing).text);
   return lines;
 }

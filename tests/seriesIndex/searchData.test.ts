@@ -61,6 +61,10 @@ describe('findPdfs', () => {
     await touch('Vol1', 'FQ_1971_Vol1_No1.pdf');
     await touch('FQ_1972_Vol2_No1.PDF');
     await touch('notes.txt');
+    // Clutter, skipped as every other folder read skips it.
+    await touch('._FQ_1971_Vol1_No1.pdf');
+    await touch('~$FQ_1972_Vol2_No1.pdf');
+    await touch('.hidden', 'FQ_1973_Vol3_No1.pdf');
     const found = await findPdfs(dir);
     expect([...found.keys()].sort()).toEqual(['FQ_1971_Vol1_No1.pdf', 'FQ_1972_Vol2_No1.PDF']);
   });
