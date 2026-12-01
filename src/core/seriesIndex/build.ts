@@ -1,5 +1,6 @@
 // src/core/seriesIndex/build.ts
-import { escapeWhereValue, type CollectionItem, type CollectionSummary } from '../client.js';
+import { escapeWhereValue, type CollectionItem, type CollectionSummary, type OeqClient } from '../client.js';
+import { describeReason } from '../errorReason.js';
 import type { SchemaInfo } from '../discovery.js';
 import { ValidationError } from '../errors.js';
 import { resolveLabels } from '../extract/sequenceChecks.js';
@@ -82,7 +83,8 @@ export async function resolveIndexSource(
 export interface BuildArgs {
   client: {
     searchCollection(collectionUuid: string, opts?: { where?: string }): Promise<CollectionItem[]>;
-  } & Pick<IndexClient, 'findByField'>;
+  } & Pick<IndexClient, 'findByField'> &
+    Pick<OeqClient, 'getItemStatus'>;
   baseUrl: string;
   collectionUuid: string;
   source: BuildSource;
@@ -102,6 +104,32 @@ const toHit = (item: CollectionItem): IndexHit => ({
   name: item.name,
   files: item.attachments.filter((a) => a.type === 'file').map((a) => ({ filename: a.filename, uuid: a.uuid })),
 });
+
+/**
+ * A record's items, each with its CURRENT status from openEQUELLA -- never the
+ * state the record says it was created in. Read live 2026-12-01: the Snake
+ * River Echoes record said "draft" for all 38 volumes an hour after they were
+ * published, so the search preview warned that every one was a draft; and a
+ * volume deleted since the run would have been listed, linking to nothing.
+ * Read one at a time, as everything else here is. A status that cannot be
+ * read is said as one, so `collectIndex` leaves the item out and names it.
+ */
+async function withCurrentStatus(
+  client: Pick<OeqClient, 'getItemStatus'>,
+  hits: readonly IndexHit[],
+): Promise<IndexHit[]> {
+  const out: IndexHit[] = [];
+  for (const hit of hits) {
+    let status: string;
+    try {
+      status = await client.getItemStatus(hit.uuid, hit.version);
+    } catch (err) {
+      status = `could not be read (${describeReason(err)})`;
+    }
+    out.push({ ...hit, status });
+  }
+  return out;
+}
 
 export async function buildIndex(args: BuildArgs): Promise<IndexBuild> {
   const { profile } = args;
@@ -129,7 +157,7 @@ export async function buildIndex(args: BuildArgs): Promise<IndexBuild> {
   const existing = await findExistingIndex(args.client, args.collectionUuid, record);
   const hits =
     source.kind === 'record'
-      ? recordHits(source.record)
+      ? await withCurrentStatus(args.client, recordHits(source.record))
       : (await args.client.searchCollection(args.collectionUuid, { where })).map(toHit);
   // The index item -- or each of several -- is left out of the listing: it
   // lives in the collection it indexes, and is not "not in the series".

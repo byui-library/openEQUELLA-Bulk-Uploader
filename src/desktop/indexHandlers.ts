@@ -33,6 +33,8 @@ export type IndexConnection = {
     getCollection(uuid: string): Promise<CollectionSummary>;
     getSchema(uuid: string): Promise<SchemaInfo>;
     searchCollection(collectionUuid: string, opts?: { where?: string }): Promise<CollectionItem[]>;
+    /** A batch record build reads each item's CURRENT status (build.ts#withCurrentStatus). */
+    getItemStatus(uuid: string, version: number): Promise<string>;
   };
   baseUrl: string;
   /** The schema Setup read for this site, for a collection that names none. */

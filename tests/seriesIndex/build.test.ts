@@ -38,9 +38,12 @@ const listing: CollectionItem[] = [
   },
   { uuid: 'idx', version: 1, status: 'live', name: 'Fernbrook index', attachments: [{ type: 'file', filename: 'index.html', uuid: 'h' }] },
 ];
+/** Collection-route tests never read a status; the client still has to offer it. */
+const statusOk = { getItemStatus: async () => 'live' };
 const client = {
   searchCollection: async () => listing,
   findByField: async () => [listing[1]!],
+  getItemStatus: async () => 'live',
 };
 const collection = { kind: 'collection' } as const;
 
@@ -115,7 +118,7 @@ describe('buildIndex', () => {
   it('leaves out every index item when several carry the identifier', async () => {
     const twice: CollectionItem = { ...listing[1]!, uuid: 'idx2' };
     const b = await buildIndex({
-      client: { searchCollection: async () => [...listing, twice], findByField: async () => [listing[1]!, twice] },
+      client: { ...statusOk, searchCollection: async () => [...listing, twice], findByField: async () => [listing[1]!, twice] },
       baseUrl: 'https://oeq.example.edu',
       collectionUuid: 'c1',
       source: collection,
@@ -155,7 +158,7 @@ describe('buildIndex', () => {
       name: 'Fernbrook Vol 20',
       attachments: [{ type: 'file', filename: 'FQ_1991_Vol20.pdf', uuid: 'a20' }],
     };
-    const c = { searchCollection: async () => [single], findByField: async () => [] };
+    const c = { ...statusOk, searchCollection: async () => [single], findByField: async () => [] };
     const b = await buildIndex({ client: c, baseUrl: 'https://oeq.example.edu', collectionUuid: 'c1', source: collection, profile: withGroup, schema });
     expect(b.index.volumes).toHaveLength(1);
     expect(b.index.volumes[0]!.group).toBe(20);
@@ -176,6 +179,7 @@ describe('buildIndex', () => {
   it('starts no search when the lookup of the existing index item fails', async () => {
     let searched = 0;
     const c = {
+      ...statusOk,
       searchCollection: async () => (searched++, listing),
       findByField: async () => {
         throw new Error('lookup failed');
@@ -230,12 +234,12 @@ describe('buildIndex', () => {
       name: `Fernbrook Vol ${n}`,
       attachments: [{ type: 'file', filename: `FQ_1971_Vol${n}_No1.pdf`, uuid: `a${n}` }],
     });
-    const c = { searchCollection: async () => [vol(9), vol(12)], findByField: async () => [] };
+    const c = { ...statusOk, searchCollection: async () => [vol(9), vol(12)], findByField: async () => [] };
     const b = await buildIndex({ client: c, baseUrl: 'https://oeq.example.edu', collectionUuid: 'c1', source: collection, profile, schema });
     expect(b.index.missing).toEqual([10, 11]);
     expect(previewLines(b)).toContain('No volumes found for 10, 11.');
     const one = await buildIndex({
-      client: { searchCollection: async () => [vol(9), vol(11)], findByField: async () => [] },
+      client: { ...statusOk, searchCollection: async () => [vol(9), vol(11)], findByField: async () => [] },
       baseUrl: 'https://oeq.example.edu',
       collectionUuid: 'c1',
       source: collection,
@@ -253,7 +257,7 @@ describe('buildIndex', () => {
       name: `Fernbrook Vol ${n}`,
       attachments: [{ type: 'file', filename: `FQ_1971_Vol${n}_No1.pdf`, uuid: `a${n}` }],
     });
-    const c = { searchCollection: async () => [vol(38), vol(270)], findByField: async () => [] };
+    const c = { ...statusOk, searchCollection: async () => [vol(38), vol(270)], findByField: async () => [] };
     const b = await buildIndex({ client: c, baseUrl: 'https://oeq.example.edu', collectionUuid: 'c1', source: collection, profile, schema });
     expect(b.index.missing).toHaveLength(20);
     expect(b.index.missingCount).toBe(231);
@@ -269,7 +273,7 @@ describe('buildIndex', () => {
       name: `Stray ${i}`,
       attachments: [{ type: 'file', filename: `stray${i}.pdf`, uuid: `sa${i}` }],
     }));
-    const c = { searchCollection: async () => strays, findByField: async () => [] };
+    const c = { ...statusOk, searchCollection: async () => strays, findByField: async () => [] };
     const b = await buildIndex({ client: c, baseUrl: 'https://oeq.example.edu', collectionUuid: 'c1', source: collection, profile, schema });
     const line = previewLines(b).find((l) => l.startsWith('Not in the series'))!;
     expect(line).toMatch(/^Not in the series \(23\): /);
@@ -300,7 +304,58 @@ describe('buildIndex from a batch record', () => {
       throw new Error('the record route must not search the collection');
     },
     findByField: async () => [listing[1]!],
+    getItemStatus: async () => 'live',
   };
+
+  /**
+   * A record says what each item was when the run CREATED it. Read live
+   * 2026-12-01: the Snake River Echoes record said "draft" for all 38 volumes
+   * an hour after they were published, and the search preview warned that
+   * every one was a draft.
+   */
+  it("lists each item by its CURRENT status, never the record's", async () => {
+    const statuses: Record<string, string> = { v1: 'live' };
+    const asked: string[] = [];
+    const b = await buildIndex({
+      client: { ...noSearch, getItemStatus: async (uuid: string) => (asked.push(uuid), statuses[uuid] ?? 'live') },
+      baseUrl: 'https://oeq.example.edu',
+      collectionUuid: 'c1',
+      source: { kind: 'record', record },
+      profile,
+      schema,
+    });
+    expect(b.index.volumes[0]!.status).toBe('live');
+    expect(asked).toContain('v1');
+  });
+
+  it('leaves out, and names, an item deleted since the run, or one whose status cannot be read', async () => {
+    const two: BatchRecord = {
+      ...record,
+      items: [
+        record.items[0]!,
+        { row: 6, uuid: 'v2', version: 1, title: 'Fernbrook Vol 2', label: 'FQ_1972_Vol2_No1.pdf', state: 'draft', files: [{ name: 'FQ_1972_Vol2_No1.pdf', attachmentUuid: 'a2' }] },
+      ],
+    };
+    const b = await buildIndex({
+      client: {
+        ...noSearch,
+        getItemStatus: async (uuid: string) => {
+          if (uuid === 'v2') throw new Error('404 not found');
+          return 'deleted';
+        },
+      },
+      baseUrl: 'https://oeq.example.edu',
+      collectionUuid: 'c1',
+      source: { kind: 'record', record: two },
+      profile,
+      schema,
+    });
+    expect(b.index.volumes).toEqual([]);
+    expect(b.index.notInSeries.map((l) => l.reason)).toEqual([
+      'its status is deleted',
+      expect.stringMatching(/^its status is could not be read \(.*404 not found/),
+    ]);
+  });
 
   it('builds from the record without searching, leaving out the index item and naming what was not created', async () => {
     const b = await buildIndex({
