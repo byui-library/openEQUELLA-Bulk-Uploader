@@ -220,9 +220,10 @@ live, and were skipped). Verified signed out afterwards: all 39 live, the
 series index item live, its `index.html` and a volume PDF open to a guest.
 **Snake River Echoes is public.**
 
-**Full-text search on the series index page (Phase 1) is BUILT on
-`feature/series-search`** (2026-12-01; not yet reviewed, merged, released or
-uploaded; [spec](docs/superpowers/specs/2026-11-30-series-search-design.md)),
+**Full-text search on the series index page (Phase 1) is MERGED (PR #24) and
+RELEASED in v1.7.0** (2026-12-01; reviewed and simplified; the production
+index item is not yet rebuilt with it -- the operator does that with the
+release; [spec](docs/superpowers/specs/2026-11-30-series-search-design.md)),
 for LIMB Gallery, BYU-Idaho's archives portal, which will frame the page.
 "Add full-text search" on the index flow / `index --search-pdfs <folder>`
 reads every listed issue's PDF, page by page, FROM DISK (found by exact name;

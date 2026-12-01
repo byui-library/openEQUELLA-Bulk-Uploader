@@ -16,24 +16,35 @@ Read this first.
   - a guest can open it and a volume PDF, verified signed out.
   - 3 of the 39 were already live and were skipped.
 
-**Open: `feature/series-search`, BUILT (Tasks 1–8 of
-`docs/superpowers/plans/2026-12-01-series-search.md`).**
+**Full-text search (Phase 1) is MERGED (PR #24) and RELEASED as v1.7.0**;
+the branch is deleted.
 
 - **Live check, run locally from the production batch record and the real
-  PDFs:** 38 volumes, 102 issues, 3,117 pages, 3.4 MB, 24 s. In Chrome,
-  "Teton Dam" lands on Vol 5 Issue 2 (1976) page 4, and `#page=4` survives
-  openEQUELLA's redirect.
+  PDFs:**
+  - 38 volumes, 102 issues, 3,117 pages; a 3.4 MB file, built in 24 s.
+  - In Chrome, "Teton Dam" lands on Vol 5 Issue 2 (1976), page 4, and
+    `#page=4` survives openEQUELLA's redirect.
+  - "Show more", focus and the year filter were checked after the review
+    fixes.
 - **It also found that a batch-record index listed items by the state
-  recorded at upload,** "draft" after publishing. That is fixed: the build
-  reads each item's current status.
-- **Next:**
-  1. Code review and /simplify.
-  2. **Ask the operator** before rebuilding and uploading the production
-     index item with search, from the record with `--search-pdfs`
-     (`Documents\repos\Snake River Echoes\SRE`). The upload updates the index
-     item in place.
-  3. Give the operator the iframe snippet for LIMB Gallery.
-  4. PR, merge, release.
+  recorded at upload** ("draft" after publishing). Fixed: the build reads each
+  item's latest version and status, and an unreadable status fails the build.
+- **One CI flake:** `tests/extract/cli-extract.test.ts` "writes a CSV…" timed
+  out at 20 s on one runner. Its rerun passed, and so did the other run of the
+  same commit. Untouched by this change. Worth a longer timeout if it recurs.
+- **Next, by the operator:**
+  1. Install v1.7.0.
+  2. Sign in to production. On Choose, click **Build an index from saved
+     batch records…** and pick
+     `Documents\repos\Snake River Echoes\extracted Production.content.byui.edu.index.json`.
+  3. Choose the **Snake River Echoes** template.
+  4. Under **Full-text search (optional)**, choose the folder
+     `Documents\repos\Snake River Echoes\SRE`.
+  5. Check the preview: no "NOT LIVE" alert, nothing missing.
+  6. Tick **Create or update the openEQUELLA item** and click **Build**. This
+     updates the live index item in place, so the search is public at once.
+- **Then:** confirm signed out that the page searches, and give the operator
+  the `<iframe>` snippet for LIMB Gallery.
 - **Phase 2** (staff-approved subjects) gets its own spec.
 
 ## 2026-11-30 (end of day) — superseded by the section above
