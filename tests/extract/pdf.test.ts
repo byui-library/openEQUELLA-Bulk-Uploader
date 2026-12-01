@@ -14,6 +14,12 @@ async function write(bytes: Uint8Array): Promise<string> {
 }
 
 describe('readPdf', () => {
+  it('returns each page on its own, in order -- the full-text search reads them', async () => {
+    const doc = await readPdf(await write(makePdf({ text: 'Fernbrook irrigation canal' })));
+    expect(doc.pages).toEqual(['Fernbrook irrigation canal']);
+    expect(doc.pages!.join('\n').trim()).toBe(doc.text);
+  });
+
   it('reads the text layer', async () => {
     const doc = await readPdf(await write(makePdf({ text: 'Performer: Jane Smith' })));
     expect(doc.text).toContain('Performer: Jane Smith');

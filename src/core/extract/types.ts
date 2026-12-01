@@ -302,6 +302,11 @@ export interface DocumentData {
   properties: Partial<Record<DocumentProperty, string>>;
   /** Tables found in the document, header row first. Empty for formats without them. */
   tables: DocumentTable[];
+  /**
+   * PDF only: each page's text, in order, '' for a page with none. The series
+   * index's full-text search reads these to say WHICH page a word is on.
+   */
+  pages?: string[];
 }
 
 /**
